@@ -8,6 +8,11 @@
 #include <M5Unified.h>
 #include <math.h>
 #include "config.h"
+#include "../common/ota.h"
+
+#ifndef TP_OTA_ROLE
+#define TP_OTA_ROLE "rockpool"
+#endif
 
 // ------------------------------------------------------------ helpers ----
 
@@ -649,12 +654,20 @@ void setup() {
 
   buildWorld();
   update(0);
+  ota::begin(TP_OTA_ROLE, true);
 }
 
 void loop() {
   static uint32_t last = millis();
   static uint32_t fpsT = last;
   static int frames = 0;
+
+  ota::loop();
+  if (ota::busy()) {             // keep the update progress on screen
+    last = millis();
+    delay(1);
+    return;
+  }
 
   M5.update();
   handleInput();

@@ -1,36 +1,9 @@
 #pragma once
 // Pocket face (M5Stack StopWatch) settings. Override any of these with -D flags
-// in platformio.ini. Wi-Fi, Nightscout and fleet-server details go in
-// secrets.h (copy secrets.example.h; secrets.h is git-ignored).
+// in platformio.ini. Wi-Fi, Nightscout, fleet-server and OTA details go in
+// src/secrets.h (copy src/secrets.example.h; secrets.h is git-ignored).
 
-#if __has_include("secrets.h")
-#include "secrets.h"
-#endif
-
-// ----------------------------------------------------------- secrets ----
-#ifndef WIFI_SSID
-#define WIFI_SSID ""
-#endif
-#ifndef WIFI_PASS
-#define WIFI_PASS ""
-#endif
-// Base URL of your Nightscout site, no trailing slash, e.g. "https://mycgm.example.com".
-#ifndef NIGHTSCOUT_URL
-#define NIGHTSCOUT_URL ""
-#endif
-// Nightscout access token with the "readable" role (Admin Tools > Subjects).
-#ifndef NIGHTSCOUT_TOKEN
-#define NIGHTSCOUT_TOKEN ""
-#endif
-// Optional: fleet server JSON endpoint for CPU / temp / disk / memory etc.
-// See README for the format. Leave empty to show dashes.
-#ifndef FLEET_URL
-#define FLEET_URL ""
-#endif
-// POSIX time zone string. Default: US Eastern.
-#ifndef TP_TZ
-#define TP_TZ "EST5EDT,M3.2.0,M11.1.0"
-#endif
+#include "../common/settings.h"
 
 // ----------------------------------------------------------- glucose ----
 // 0 = mg/dL, 1 = mmol/L

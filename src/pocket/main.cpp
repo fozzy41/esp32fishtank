@@ -20,6 +20,13 @@
 #include "gfx.h"
 #include "bowls.h"
 #include "face.h"
+#ifndef TP_PREVIEW
+#include "../common/ota.h"
+#endif
+
+#ifndef TP_OTA_ROLE
+#define TP_OTA_ROLE "pocket"
+#endif
 
 M5Canvas canvas(&M5.Display);
 float gDim = 1;
@@ -243,6 +250,9 @@ void setup() {
   Serial.printf("pocket: display %dx%d, canvas %dx%d\n", dw, dh, canvas.width(), canvas.height());
 
   clockBegin();
+#ifndef TP_PREVIEW
+  ota::begin(TP_OTA_ROLE, false);   // Wi-Fi is started by the network task
+#endif
   dataBegin();
   bowls::select(loadBowl());
   lastInput = millis();
@@ -253,6 +263,15 @@ void loop() {
   static uint32_t fpsT = millis();
   static int frames = 0;
 
+#ifndef TP_PREVIEW
+  ota::loop();
+  if (ota::busy()) {             // keep the update progress on screen
+    lastInput = millis();
+    last = millis();
+    delay(1);
+    return;
+  }
+#endif
   M5.update();
   handleInput();
 

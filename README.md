@@ -67,19 +67,22 @@ own app and alarms.
 
 ### Setup
 
-1. Copy `src/pocket/secrets.example.h` to `src/pocket/secrets.h`. The copy is
-   git-ignored.
-2. Fill in your Wi-Fi, your Nightscout URL and a Nightscout token:
+1. Copy `src/secrets.example.h` to `src/secrets.h`. Every build reads this
+   one file, and it's git-ignored.
+2. Fill in your Wi-Fi, an OTA password, your Nightscout URL and a Nightscout
+   token:
    - In Nightscout, open **Admin Tools**, add a subject with the `readable`
      role, and copy its token.
    - Use the `https://` address of your site.
 3. Set your time zone (`TP_TZ`). The file has examples.
-4. Flash it:
+4. Flash it over USB the first time:
 
    ```sh
    pio run -e stopwatch -t upload
    pio device monitor        # optional: shows Wi-Fi, readings and fps
    ```
+
+   After that you can update it over Wi-Fi (see [Over-the-air updates](#over-the-air-updates)).
 
 Without `secrets.h` the face runs on demo data and shows **DEMO** at the top.
 
@@ -137,6 +140,59 @@ pio run -e rockpool-stopwatch -t upload   # StopWatch, 466x466 round
 
 Its settings are in `src/rockpool/config.h`. `TP_TIDE_PERIOD_S` defaults to
 300 s; set it to `44712` for a real 12 h 25 min tide.
+
+With Wi-Fi in `src/secrets.h` the rock pool joins your network too, but only
+for over-the-air updates.
+
+## Over-the-air updates
+
+Every build can be updated over Wi-Fi once it has been flashed over USB with
+`WIFI_SSID`, `WIFI_PASS` and `OTA_PASSWORD` set in `src/secrets.h`. OTA stays
+off until there's a password.
+
+Each device appears on your network as `<hostname>.local`:
+
+| Build | Hostname | OTA build |
+|---|---|---|
+| `stopwatch` | `tidepool-pocket` | `stopwatch-ota` |
+| `rockpool-tab5` | `tidepool-rockpool-tab5` | `rockpool-tab5-ota` |
+| `rockpool-cardputer` | `tidepool-rockpool-cardputer` | `rockpool-cardputer-ota` |
+| `rockpool-stopwatch` | `tidepool-rockpool-stopwatch` | `rockpool-stopwatch-ota` |
+
+If you have two of the same device, give one a different `OTA_HOSTNAME` in
+`secrets.h` and pass `--upload-port <name>.local` when you push.
+
+**From PlatformIO** (same network, password in an environment variable):
+
+```sh
+export TIDEPOOL_OTA_PASSWORD='your OTA password'
+pio run -e stopwatch-ota -t upload
+```
+
+**From a browser or your phone:**
+1. Build with `pio run -e stopwatch` and find the image at
+   `.pio/build/stopwatch/firmware.bin`.
+2. Open `http://tidepool-pocket.local/update` and sign in as `admin` with your
+   OTA password.
+3. Choose the `.bin` file and press **Update Firmware**.
+
+`http://<hostname>.local/` shows the build date, IP and uptime.
+
+While an update is arriving, the screen shows its progress: a ring on round
+screens, a bar on the others. The device then restarts into the new build. If
+the update fails, the screen shows why and the device keeps running its old
+build. Each image goes into the spare app slot, so the old build isn't
+overwritten until the new one has fully arrived and checked out.
+
+A few things to know:
+- The browser page sends its password over plain HTTP, so only use it on your
+  own network. PlatformIO's push uses a challenge, so its password isn't sent
+  in the clear.
+- OTA can't change the flash layout. The Tab5 build now uses the 16 MB layout,
+  so if your Tab5 has the older rock pool build on it, flash it over USB once
+  more.
+- If `.local` names don't resolve (some Android phones and Windows PCs), use
+  the IP address from the serial log or your router instead.
 
 ## Build notes
 

@@ -17,6 +17,7 @@ static const struct { const uint8_t* data; size_t len; int px; } SRC[FONT_COUNT]
   {tp_font_num48, sizeof(tp_font_num48), 48},     {tp_font_num134, sizeof(tp_font_num134), 134},
   {tp_font_light40, sizeof(tp_font_light40), 40}, {tp_font_light46, sizeof(tp_font_light46), 46},
   {tp_font_light154, sizeof(tp_font_light154), 154},
+  {tp_font_mono18, sizeof(tp_font_mono18), 18},
 };
 
 void begin() {
@@ -71,7 +72,7 @@ float text(Font f, const char* s, float x, float y, RGB c, int align, bool shado
 
 float textFit(Font f, const char* s, float x, float y, float maxW, RGB c, int align, bool shadow) {
   if (width(f, s) <= maxW) return text(f, s, x, y, c, align, shadow);
-  bool num = f >= NUM22;
+  bool num = f >= NUM22 && f != MONO18;
   const char* ell = num ? "..." : "\xE2\x80\xA6";
   char buf[96];
   size_t n = strnlen(s, sizeof(buf) - 4);

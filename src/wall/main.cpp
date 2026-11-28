@@ -2,8 +2,9 @@
 // design page: clock, date, next event, weather, the glucose card, lab tiles,
 // and services / calendar / reminders panels.
 //
-// Pages: Dashboard · Agenda · Tide pool
+// Pages: Dashboard · Agenda · USB · Tide pool
 //   Swipe left/right: change page      Tap (tide pool): drop food
+//   USB page: serial monitor for the board on the USB-A port, and a flasher
 //   Long-press anywhere: Settings      (in Settings, tap a row to change it)
 //
 // Data arrives over Bluetooth from the fleet server, with Wi-Fi as fallback.
@@ -18,13 +19,15 @@
 #include "../common/widgets.h"
 #include "../common/fleet.h"
 #include "../rockpool/rockpool.h"
+#include "usbtool.h"
+#include "usbpage.h"
 #ifndef TP_PREVIEW
 #include "../common/ota.h"
 #endif
 
 M5Canvas canvas(&M5.Display);
 
-enum Page { DASH, AGENDA, POOL, PAGE_COUNT };
+enum Page { DASH, AGENDA, USB, POOL, PAGE_COUNT };
 static int page = DASH;
 static float zoom = 1;
 static float k = 1;   // design (1280 px wide) -> canvas
@@ -238,8 +241,13 @@ static void handleInput() {
     if (menu::takeChanged()) applyPrefs();
     return;
   }
+  if (page == USB) {
+    if (t.isDragging()) usbpage::drag(t.deltaY() / zoom);
+    if (t.wasClicked() && usbpage::tap(t.x / zoom, t.y / zoom)) return;
+    if (usbpage::modal()) return;   // dialogs and flashing keep the page
+  }
   if (t.wasHold()) { menu::open(); return; }
-  if (t.wasFlicked() && abs(t.distanceX()) > 80) {
+  if (t.wasFlicked() && abs(t.distanceX()) > 80 && abs(t.distanceX()) > abs(t.distanceY())) {
     page = (page + (t.distanceX() < 0 ? 1 : PAGE_COUNT - 1)) % PAGE_COUNT;
     prefs::p.page = page;
     prefs::save();
@@ -276,6 +284,7 @@ void setup() {
   ui::begin();
   rockpool::begin();
   fleet::begin("wall");
+  usbtool::begin();
   page = prefs::p.page % PAGE_COUNT;
   lastInput = millis();
 }
@@ -308,7 +317,7 @@ void loop() {
   if (menu::isOpen()) {
     menu::draw();
   } else {
-    bool scene = page == POOL || prefs::p.scene;
+    bool scene = page == POOL || (prefs::p.scene && page != USB);
     if (scene) {
       rockpool::step(dt);
       gDim = page == POOL ? 1.0f : TH.sceneDim * 0.6f;
@@ -319,6 +328,7 @@ void loop() {
     }
     if (page == DASH) pageDash(now);
     else if (page == AGENDA) pageAgenda(now);
+    else if (page == USB) usbpage::draw(k);
     else pagePool(now);
   }
 

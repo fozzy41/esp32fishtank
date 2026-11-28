@@ -42,12 +42,14 @@ services:
     depends_on:
       - radicale
     environment:
+      FLEET_FIRMWARE_DIR: /firmware
       TZ: America/New_York          # only affects log timestamps
       # Optional: keep secrets out of config.yaml (use env:NAME there).
       # RADICALE_PASSWORD: change-me
     volumes:
       - ./config.yaml:/config/config.yaml:ro
       - ./data/fleet:/data                       # fleet-state.json (FLEET_STATE_FILE in the image)
+      - ./firmware:/firmware:ro                  # .bin / manifests the Tab5 can flash to other boards
       - /var/run/dbus:/var/run/dbus:ro           # BlueZ (bluetoothd) over the system bus
       - /var/run/docker.sock:/var/run/docker.sock:ro   # lab: container up/down
       # For lab.disk_mount, mount the disk you care about and point at it, e.g.

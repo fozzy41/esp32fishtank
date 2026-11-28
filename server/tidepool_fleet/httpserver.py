@@ -2,6 +2,8 @@
 
 - ``GET /api/snapshot.bin``: current envelope (application/octet-stream)
 - ``GET /api/health``: JSON for humans and monitoring
+- ``GET /api/firmware``: firmware the Tab5 can flash to other ESP boards
+- ``GET /firmware/...``: the firmware files themselves
 - ``GET /``: status page showing the *decrypted* snapshot. Anyone on the LAN
   who can reach the port can read it; see README "Security".
 """
@@ -15,6 +17,8 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from aiohttp import web
+
+from .firmware import firmware_dir, list_firmware
 
 if TYPE_CHECKING:
     from .app import FleetServer
@@ -123,12 +127,34 @@ async def status_page(request: web.Request) -> web.Response:
     return web.Response(text=render_status(request.app[SERVER_KEY]), content_type="text/html")
 
 
+def _fw_root(server: FleetServer):
+    return firmware_dir(server.cfg.state_file.parent)
+
+
+async def firmware_list(request: web.Request) -> web.Response:
+    return web.json_response(list_firmware(_fw_root(request.app[SERVER_KEY])))
+
+
+async def firmware_file(request: web.Request) -> web.StreamResponse:
+    root = _fw_root(request.app[SERVER_KEY]).resolve()
+    path = (root / request.match_info["path"]).resolve()
+    try:
+        path.relative_to(root)
+    except ValueError:
+        raise web.HTTPNotFound()
+    if not path.is_file() or path.suffix.lower() != ".bin":
+        raise web.HTTPNotFound()
+    return web.FileResponse(path, headers={"Content-Type": "application/octet-stream"})
+
+
 def make_app(server: FleetServer) -> web.Application:
     app = web.Application()
     app[SERVER_KEY] = server
     app.router.add_get("/", status_page)
     app.router.add_get("/api/snapshot.bin", snapshot_bin)
     app.router.add_get("/api/health", health)
+    app.router.add_get("/api/firmware", firmware_list)
+    app.router.add_get("/firmware/{path:.+}", firmware_file)
     return app
 
 

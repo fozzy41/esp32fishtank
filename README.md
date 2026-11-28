@@ -81,9 +81,28 @@ The dashboard follows the 7″ layout from the design page:
 - six lab tiles
 - Services, Calendar and Reminders panels
 
-There's also a full **Agenda** page and a **Tide pool** page. Swipe left or
-right to change page, tap the tide pool to feed it, and long-press for
-Settings.
+There's also a full **Agenda** page, a **USB** page and a **Tide pool** page.
+Swipe left or right to change page, tap the tide pool to feed it, and
+long-press for Settings.
+
+#### USB page: serial monitor and flasher
+
+![USB page: serial monitor, firmware list, confirm, flashing](docs/wall-usb.png)
+
+Plug any board into the Tab5's **USB-A** port and its serial output appears
+live, with ESP-IDF log colours.
+- **Supported:** ESP chips with native USB (S2, S3, C3, C5, C6, H2, P4), and
+  boards with CP210x or CH340/CH341 USB-serial chips. Other CDC-ACM serial
+  devices show up in the monitor too.
+- **Buttons:** baud rate (tap to cycle), **Reset** (pulses the board's reset
+  line), **Clear** and **Pause**. Drag the terminal to scroll back.
+- **Flash...** lists the firmware in the fleet server's `server/firmware/`
+  folder (see [its README](server/firmware/README.md)). Tap one, confirm, and
+  the Tab5 downloads it over Wi-Fi and writes it to the board, checking each
+  part with MD5. It picks the build that matches the chip it finds, and uses
+  Espressif's flashing stub for speed.
+- If a board won't enter download mode by itself, hold **BOOT**, tap
+  **RESET**, then try again.
 
 ![Tab5 dashboard in the 90s jet ski, Midnight, Night and Paper themes](docs/wall-themes.png)
 
@@ -104,16 +123,28 @@ button:
 
 ## Setup
 
-1. **Server.** Follow [server/README.md](server/README.md):
-   - run it with Docker or systemd on the lab
-   - create the Radicale user and add the CalDAV account on your phone
-   - run `fleet keygen` and put the key in `config.yaml`
-2. **Displays.** Copy `src/secrets.example.h` to `src/secrets.h` and fill in:
-   - `FLEET_KEY`: the same key as the server
-   - `FLEET_SERVER`: e.g. `http://lab.local:8787`
+1. **Server, on the lab machine** (Debian, Ubuntu or Raspberry Pi OS):
+
+   ```sh
+   git clone <this repo> && cd esp32fishtank/server && sudo ./install.sh
+   ```
+
+   The installer:
+   - installs Docker and Bluetooth support
+   - asks for your Nightscout (or LibreLinkUp) details, your town for the
+     weather, a calendar password and your Wi-Fi
+   - starts Radicale and the fleet server
+   - writes `src/secrets.h` with a fresh shared key, so the displays are ready
+     to flash from that machine
+
+   It can also install PlatformIO. Running it again keeps your settings. For
+   doing it by hand, see [server/README.md](server/README.md).
+2. **Displays.** If you didn't use the installer, copy `src/secrets.example.h`
+   to `src/secrets.h` and fill in:
+   - `FLEET_KEY` (the server's key)
+   - `FLEET_SERVER`
    - `WIFI_SSID` and `WIFI_PASS`
    - `OTA_PASSWORD`
-   - Nightscout, optionally, as the last-resort glucose source
 
    `secrets.h` is git-ignored.
 3. **Flash each display once over USB:**
@@ -161,7 +192,8 @@ the clear.
 | `docs/test-vector.json` | A known envelope used to check the firmware and the server agree |
 | `src/common/` | Fleet link (BLE, Wi-Fi fallback, decryption), themes, fonts, widgets, Settings, OTA |
 | `src/pocket/` | StopWatch app and the seven aquariums |
-| `src/wall/` | Tab5 app |
+| `src/wall/` | Tab5 app, including the USB serial monitor and flasher |
+| `lib/` | Espressif's USB host serial drivers (esp-usb) and esp-serial-flasher v2.1.0, vendored (Apache-2.0) |
 | `src/toolbox/` | Cardputer app |
 | `src/rockpool/` | The tide pool scene, shared by all three |
 | `tools/mkfont.py` | Regenerates the smooth fonts (`src/common/fonts/`) |
@@ -186,4 +218,4 @@ app's own alarms.
   before revision 3.0. If yours reports v3.x at boot, switch to `esp32-p4_r3`.
 - The Cardputer has no PSRAM, so it accepts snapshots up to 8 KB. Typical
   snapshots are 2–4 KB.
-- Fonts: Outfit, SIL Open Font License 1.1 (`tools/fonts/Outfit-OFL.txt`).
+- Fonts: Outfit and Roboto Mono, SIL Open Font License 1.1 (`tools/fonts/`).

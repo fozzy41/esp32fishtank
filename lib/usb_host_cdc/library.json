@@ -1,0 +1,15 @@
+{
+  "name": "usb_host_cdc",
+  "version": "2.4.1",
+  "description": "Espressif USB Host CDC-ACM driver plus CH34x and CP210x virtual COM port drivers (vendored from github.com/espressif/esp-usb @ fd82a81, Apache-2.0).",
+  "license": "Apache-2.0",
+  "frameworks": "*",
+  "platforms": "espressif32",
+  "build": {
+    "srcFilter": ["+<cdc_acm/*.c>", "+<ch34x/*.c>", "+<cp210x/*.c>"],
+    "flags": [
+      "-I cdc_acm/include", "-I cdc_acm/interface", "-I cdc_acm/private_include", "-I cdc_acm/include/esp_private",
+      "-I ch34x/include", "-I cp210x/include"
+    ]
+  }
+}

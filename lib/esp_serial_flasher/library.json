@@ -1,0 +1,40 @@
+{
+  "name": "esp_serial_flasher",
+  "version": "2.1.0",
+  "description": "Espressif esp-serial-flasher v2.1.0 (Apache-2.0), with only the USB CDC-ACM host port, for flashing other ESP chips from the Tab5's USB-A port.",
+  "license": "Apache-2.0",
+  "frameworks": "*",
+  "platforms": "espressif32",
+  "dependencies": [
+    {
+      "name": "usb_host_cdc"
+    }
+  ],
+  "build": {
+    "srcFilter": [
+      "+<src/*.c>",
+      "+<src/stubs/*.c>",
+      "+<src/efuse/*/*.c>",
+      "+<port/esp32_usb_cdc_acm_port.c>",
+      "+<port/common/loader_port_stdio_log.c>"
+    ],
+    "flags": [
+      "-I include",
+      "-I port",
+      "-I private_include",
+      "-I port/common",
+      "-I ../usb_host_cdc/cdc_acm/include",
+      "-I ../usb_host_cdc/cdc_acm/interface",
+      "-I ../usb_host_cdc/ch34x/include",
+      "-I ../usb_host_cdc/cp210x/include",
+      "-D SERIAL_FLASHER_LOG_LEVEL=2",
+      "-D SERIAL_FLASHER_RESET_HOLD_TIME_MS=100",
+      "-D SERIAL_FLASHER_BOOT_HOLD_TIME_MS=50",
+      "-D SERIAL_FLASHER_WRITE_BLOCK_RETRIES=3",
+      "-D SERIAL_FLASHER_RESET_INVERT=false",
+      "-D SERIAL_FLASHER_BOOT_INVERT=false"
+    ],
+    "srcDir": ".",
+    "includeDir": "include"
+  }
+}

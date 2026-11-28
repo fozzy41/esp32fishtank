@@ -10,6 +10,7 @@ enum Font : uint8_t {
   TEXT11, TEXT13, TEXT15, TEXT17, TEXT20, TEXT23, TEXT26, TEXT32,
   NUM22, NUM34, NUM48, NUM134,
   LIGHT40, LIGHT46, LIGHT154,
+  MONO18,   // Roboto Mono, for the Tab5's serial terminal
   FONT_COUNT
 };
 

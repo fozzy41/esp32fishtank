@@ -1,62 +1,50 @@
-// Pocket face for the M5Stack StopWatch: the glucose / fleet face from the
-// Tidepool design page, drawn over one of six keychain aquariums.
+// Pocket face for the M5Stack StopWatch.
 //
-//   Feed button (left)  : drop food            (also: tap the screen)
-//   Next button (right) : next bowl            (also: swipe left/right)
-//   Hold next button    : data face on/off (bowl only)
-//   Any button          : wakes the screen and snoozes an active alert
+// Pages: Glucose · Next up · Agenda · Lab & weather · Bowl only,
+// drawn over one of seven aquariums (or the plain theme background).
 //
-// The screen turns off after TP_SLEEP_S seconds and wakes on a button,
-// a touch, lifting the watch, or a low-glucose alert.
+//   Feed button (left)   click: drop food        hold: Settings
+//   Next button (right)  click: next page        hold: next bowl
+//   Touch                tap: food   swipe up/down: page   swipe left/right: bowl
+//                        long-press: Settings
+//   Any button           wakes the screen and snoozes an active alert
+//
+// Data arrives over Bluetooth from the fleet server, with Wi-Fi as fallback.
 
 #include <M5Unified.h>
-#include <time.h>
-#include <sys/time.h>
-#ifndef TP_PREVIEW
-#include <Preferences.h>
-#endif
 #include "config.h"
-#include "data.h"
-#include "gfx.h"
-#include "bowls.h"
-#include "face.h"
+#include "../common/gfx.h"
+#include "../common/theme.h"
+#include "../common/ui.h"
+#include "../common/prefs.h"
+#include "../common/menu.h"
+#include "../common/widgets.h"
+#include "../common/fleet.h"
 #ifndef TP_PREVIEW
 #include "../common/ota.h"
 #endif
-
-#ifndef TP_OTA_ROLE
-#define TP_OTA_ROLE "pocket"
-#endif
+#include "bowls.h"
+#include "face.h"
 
 M5Canvas canvas(&M5.Display);
-float gDim = 1;
 
 static float zoom = 1;
-static bool faceOn = true;
 static bool asleep = false;
-static uint32_t lastInput = 0;
-static uint32_t wokeAt = 0;
+static uint32_t lastInput = 0, wokeAt = 0;
 static uint32_t toastUntil = 0;
 static const char* toastText = "";
+static int page = face::GLUCOSE;
 
-static GlucoseData g;
-static FleetData fleet;
-static NetStatus net;
+static fleet::Snapshot snap;
+static fleet::Status linkSt;
 
 // ------------------------------------------------------------ alerts ---
 
-static uint32_t lastAlertReading = 0;    // reading time that last triggered a buzz
-static uint32_t snoozeUntil = 0;         // millis
-static uint32_t buzzStart = 0;
-static uint32_t alertAt = 0;           // millis of the last alert, 0 = none
+static uint32_t lastAlertReading = 0;
+static uint32_t snoozeUntil = 0;
+static uint32_t buzzStart = 0, alertAt = 0;
 static bool buzzing = false;
 
-static void startBuzz() {
-  buzzing = true;
-  buzzStart = millis();
-}
-
-// Three pulses: 300 ms on, 200 ms off.
 static void serviceBuzz() {
   if (!buzzing) return;
   uint32_t e = millis() - buzzStart;
@@ -67,52 +55,36 @@ static void serviceBuzz() {
   if (e >= 1500) buzzing = false;
 }
 
+static void wake() {
+  if (asleep) {
+    asleep = false;
+    M5.Display.wakeup();
+    M5.Display.setBrightness(prefs::brightness());
+    wokeAt = millis();
+  }
+  lastInput = millis();
+}
+
 static void checkAlert() {
-  if (!g.valid || g.n == 0 || net.demo) return;
-  const Reading& r = g.r[0];
+  const fleet::Glucose& g = snap.g;
+  if (!g.valid || linkSt.source == fleet::SRC_DEMO) return;
+  const fleet::Reading& r = g.r[0];
   if (r.t == lastAlertReading) return;
-  int d = glucoseDelta(g);
+  int d = w::glucoseDelta(g);
   bool low = r.sgv <= TP_ALERT_LOW;
   bool falling = d != INT16_MIN && d <= -TP_ALERT_FALL && r.sgv < TP_ALERT_FALL_BELOW;
-  uint32_t now = nowEpoch();
+  uint32_t now = fleet::now();
   bool fresh = now == 0 || now - r.t < 15 * 60;
   if ((low || falling) && fresh) {
     lastAlertReading = r.t;
     alertAt = millis() | 1;
     if ((int32_t)(millis() - snoozeUntil) >= 0) {
-      startBuzz();
-      faceOn = true;
-      asleep = false;
-      M5.Display.wakeup();
-      M5.Display.setBrightness(TP_BRIGHTNESS);
-      lastInput = millis();
+      buzzing = true;
+      buzzStart = millis();
+      page = face::GLUCOSE;
+      wake();
     }
   }
-}
-
-// ----------------------------------------------------------- settings --
-
-static void saveSettings() {
-#ifndef TP_PREVIEW
-  Preferences p;
-  p.begin("pocket", false);
-  p.putUChar("bowl", bowls::current());
-  p.putBool("face", faceOn);
-  p.end();
-#endif
-}
-
-static int loadBowl() {
-#ifndef TP_PREVIEW
-  Preferences p;
-  p.begin("pocket", true);
-  int b = p.getUChar("bowl", 0);
-  faceOn = p.getBool("face", true);
-  p.end();
-  return b;
-#else
-  return 0;
-#endif
 }
 
 static void showToast(const char* t) {
@@ -120,83 +92,53 @@ static void showToast(const char* t) {
   toastUntil = millis() + 1600;
 }
 
-// --------------------------------------------------------------- clock --
-
-// The RTC keeps UTC so the clock is right at boot before Wi-Fi connects.
-static void clockBegin() {
-  setenv("TZ", TP_TZ, 1);
-  tzset();
-#ifndef TP_PREVIEW
-  if (M5.Rtc.isEnabled()) {
-    m5::rtc_datetime_t dt;
-    if (M5.Rtc.getDateTime(&dt) && dt.date.year >= 2025) {
-      struct tm t = {};
-      t.tm_year = dt.date.year - 1900; t.tm_mon = dt.date.month - 1; t.tm_mday = dt.date.date;
-      t.tm_hour = dt.time.hours; t.tm_min = dt.time.minutes; t.tm_sec = dt.time.seconds;
-      setenv("TZ", "UTC0", 1); tzset();
-      time_t epoch = mktime(&t);
-      setenv("TZ", TP_TZ, 1); tzset();
-      struct timeval tv = {epoch, 0};
-      settimeofday(&tv, nullptr);
-    }
-  }
-#endif
+static void setPage(int p) {
+  page = (p % face::PAGE_COUNT + face::PAGE_COUNT) % face::PAGE_COUNT;
+  prefs::p.page = page;
+  prefs::save();
+  showToast(face::pageName(page));
 }
 
-static void clockService() {
-#ifndef TP_PREVIEW
-  static bool rtcWritten = false;
-  if (!rtcWritten && net.timeSynced && M5.Rtc.isEnabled()) {
-    time_t now = time(nullptr);
-    struct tm utc;
-    gmtime_r(&now, &utc);
-    M5.Rtc.setDateTime(&utc);
-    rtcWritten = true;
-  }
-#endif
+static void setBowl(int b) {
+  bowls::select(b);
+  prefs::p.bowl = bowls::current();
+  prefs::save();
+  showToast(bowls::name(bowls::current()));
+}
+
+static void applyPrefs() {
+  theme::set(prefs::p.theme);
+  M5.Display.setBrightness(prefs::brightness());
 }
 
 // --------------------------------------------------------------- input --
 
 static bool liftMoved() {
 #ifndef TP_PREVIEW
-  static float liftBase = 1;
+  static float base = 1;
   if (!M5.Imu.isEnabled()) return false;
   float ax, ay, az;
   if (!M5.Imu.getAccel(&ax, &ay, &az)) return false;
   float mag = sqrtf(ax * ax + ay * ay + az * az);
   float tilt = az / (mag + 0.001f);
-  bool moved = fabsf(tilt - liftBase) > 0.35f;
-  liftBase = lerpf(liftBase, tilt, 0.05f);
+  bool moved = fabsf(tilt - base) > 0.35f;
+  base = lerpf(base, tilt, 0.05f);
   return moved;
 #else
   return false;
 #endif
 }
 
-static void wake() {
-  if (asleep) {
-    asleep = false;
-    M5.Display.wakeup();
-    M5.Display.setBrightness(TP_BRIGHTNESS);
-    wokeAt = millis();
-  }
-  lastInput = millis();
-}
-
 static void handleInput() {
   auto& feedBtn = TP_SWAP_BUTTONS ? M5.BtnB : M5.BtnA;
   auto& nextBtn = TP_SWAP_BUTTONS ? M5.BtnA : M5.BtnB;
   bool any = feedBtn.wasPressed() || nextBtn.wasPressed();
-  // A press only snoozes if an alert went off in the last 6 minutes.
-  if (any && alertAt && millis() - alertAt < 6 * 60000u) {
+  if (any && alertAt && millis() - alertAt < 6 * 60000u) {   // acknowledge the alert
     snoozeUntil = millis() + TP_SNOOZE_MIN * 60000u;
     buzzing = false;
     alertAt = 0;
   }
-
   if (asleep) {
-    // While asleep, the first press only wakes the screen.
     if (any || (M5.Touch.isEnabled() && M5.Touch.getCount() > 0) || liftMoved()) wake();
     return;
   }
@@ -204,30 +146,36 @@ static void handleInput() {
   if (millis() - wokeAt < 700) return;   // the press that woke us isn't an action
 
   float cw = canvas.width();
-  if (feedBtn.wasClicked()) bowls::feed(cw * 0.5f, cw * 0.3f);
-  if (nextBtn.wasClicked()) {
-    bowls::select(bowls::current() + 1);
-    showToast(bowls::name(bowls::current()));
-    saveSettings();
-  }
-  if (nextBtn.wasHold()) {
-    faceOn = !faceOn;
-    showToast(faceOn ? "Data face" : "Bowl only");
-    saveSettings();
+  auto touch = M5.Touch.getDetail();   // a copy; all-false when there's no touch screen
+  if (M5.Touch.isEnabled() && touch.isPressed()) lastInput = millis();
+
+  if (menu::isOpen()) {
+    if (feedBtn.wasClicked()) menu::input(menu::M_CHANGE);
+    if (nextBtn.wasClicked()) menu::input(menu::M_NEXT);
+    if (feedBtn.wasHold() || nextBtn.wasHold()) menu::input(menu::M_BACK);
+    if (M5.Touch.isEnabled() && touch.wasClicked()) menu::input(menu::M_NONE, touch.x / zoom, touch.y / zoom);
+    if (M5.Touch.isEnabled() && touch.wasFlicked() && touch.distanceY() > 40) menu::input(menu::M_BACK);
+    if (menu::takeChanged()) applyPrefs();
+    return;
   }
 
+  if (feedBtn.wasClicked()) bowls::feed(cw * 0.5f, cw * 0.3f);
+  if (feedBtn.wasHold()) menu::open();
+  if (nextBtn.wasClicked()) setPage(page + 1);
+  if (nextBtn.wasHold()) setBowl(bowls::current() + 1);
+
   if (M5.Touch.isEnabled()) {
-    auto d = M5.Touch.getDetail();
-    if (d.isPressed()) lastInput = millis();
-    if (d.wasFlicked() && abs(d.distanceX()) > 40) {
-      bowls::select(bowls::current() + (d.distanceX() < 0 ? 1 : -1));
-      showToast(bowls::name(bowls::current()));
-      saveSettings();
-    } else if (d.wasClicked()) {
-      bowls::feed(d.x / zoom, d.y / zoom);
+    if (touch.wasFlicked()) {
+      int dx = touch.distanceX(), dy = touch.distanceY();
+      if (abs(dx) > abs(dy) && abs(dx) > 40) setBowl(bowls::current() + (dx < 0 ? 1 : -1));
+      else if (abs(dy) > 40) setPage(page + (dy < 0 ? 1 : -1));
+    } else if (touch.wasHold()) {
+      menu::open();
+    } else if (touch.wasClicked()) {
+      bowls::feed(touch.x / zoom, touch.y / zoom);
     }
   }
-  liftMoved();   // keep the baseline current while awake
+  liftMoved();
 }
 
 // ------------------------------------------------------------- arduino --
@@ -236,7 +184,12 @@ void setup() {
   auto cfg = M5.config();
   cfg.serial_baudrate = 115200;
   M5.begin(cfg);
-  M5.Display.setBrightness(TP_BRIGHTNESS);
+
+  Prefs d;
+  d.sleep = 1;   // 20 s: it's a watch
+  prefs::load(d);
+  theme::set(prefs::p.theme);
+  M5.Display.setBrightness(prefs::brightness());
   M5.Display.fillScreen(TFT_BLACK);
 
   int dw = M5.Display.width(), dh = M5.Display.height();
@@ -247,14 +200,10 @@ void setup() {
     if (++scale > 4) { M5.Display.drawString("Out of memory", 10, 10); for (;;) delay(1000); }
   }
   zoom = scale;
-  Serial.printf("pocket: display %dx%d, canvas %dx%d\n", dw, dh, canvas.width(), canvas.height());
-
-  clockBegin();
-#ifndef TP_PREVIEW
-  ota::begin(TP_OTA_ROLE, false);   // Wi-Fi is started by the network task
-#endif
-  dataBegin();
-  bowls::select(loadBowl());
+  ui::begin();
+  fleet::begin("pocket");
+  page = prefs::p.page % face::PAGE_COUNT;
+  bowls::select(prefs::p.bowl);
   lastInput = millis();
 }
 
@@ -266,21 +215,25 @@ void loop() {
 #ifndef TP_PREVIEW
   ota::loop();
   if (ota::busy()) {             // keep the update progress on screen
-    lastInput = millis();
-    last = millis();
+    lastInput = last = millis();
     delay(1);
     return;
   }
+  int bat = M5.Power.getBatteryLevel();
+  if (bat > 100) bat = -1;
+#else
+  int bat = 82;
 #endif
+  fleet::setBattery(bat);
+
   M5.update();
   handleInput();
-
-  dataSnapshot(g, fleet, net);
+  fleet::get(snap, linkSt);
   checkAlert();
   serviceBuzz();
-  clockService();
 
-  if (!asleep && TP_SLEEP_S > 0 && !buzzing && millis() - lastInput > TP_SLEEP_S * 1000u) {
+  uint32_t sleepMs = prefs::sleepMs();
+  if (!asleep && sleepMs && !buzzing && !menu::isOpen() && millis() - lastInput > sleepMs) {
     asleep = true;
     M5.Display.setBrightness(0);
     M5.Display.sleep();
@@ -291,24 +244,27 @@ void loop() {
     return;
   }
 
-  uint32_t now = millis();
-  float dt = clampf((now - last) / 1000.0f, 0, 0.1f);
-  last = now;
+  uint32_t ms = millis();
+  float dt = clampf((ms - last) / 1000.0f, 0, 0.1f);
+  last = ms;
+  uint32_t now = fleet::now();
 
-  bowls::tick(dt);
-  gDim = faceOn ? 0.5f : 1.0f;
-  bowls::draw();
-  gDim = 1;
-  bool toasting = (int32_t)(toastUntil - now) > 0;
-  if (faceOn) {
-    int bat = -1;
-#ifndef TP_PREVIEW
-    bat = M5.Power.getBatteryLevel();
-    if (bat > 100) bat = -1;
-#endif
-    face::draw(g, fleet, net, nowEpoch(), bat, toasting);
+  if (menu::isOpen()) {
+    menu::draw();
+  } else {
+    bowls::tick(dt);
+    bool scene = prefs::p.scene || page == face::BOWL;
+    if (scene) {
+      gDim = page == face::BOWL ? 1.0f : TH.sceneDim;
+      bowls::draw();
+      gDim = 1;
+    } else {
+      ui::background();
+    }
+    bool toasting = (int32_t)(toastUntil - ms) > 0;
+    face::draw(page, snap, linkSt, now, bat, toasting);
+    if (toasting) face::toast(toastText, clampf((toastUntil - ms) / 300.0f, 0, 1));
   }
-  if (toasting) face::toast(toastText, clampf((toastUntil - now) / 300.0f, 0, 1));
 
   M5.Display.startWrite();
   if (zoom == 1) canvas.pushSprite(0, 0);
@@ -316,9 +272,9 @@ void loop() {
   M5.Display.endWrite();
 
   ++frames;
-  if (now - fpsT >= 10000) {
-    Serial.printf("pocket: %.1f fps\n", frames * 1000.0f / (now - fpsT));
+  if (ms - fpsT >= 10000) {
+    Serial.printf("pocket: %.1f fps, linkSt %s\n", frames * 1000.0f / (ms - fpsT), fleet::sourceName(linkSt.source));
     frames = 0;
-    fpsT = now;
+    fpsT = ms;
   }
 }

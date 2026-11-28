@@ -109,10 +109,12 @@ static void start() {
   Update.onProgress(progress);
   ArduinoOTA.begin();   // also starts mDNS as <host>.local
 
-  web = new WebServer(80);
-  updater = new HTTPUpdateServer();
-  updater->setup(web, "/update", "admin", OTA_PASSWORD);
-  web->on("/", rootPage);
+  if (!web) {
+    web = new WebServer(80);
+    updater = new HTTPUpdateServer();
+    updater->setup(web, "/update", "admin", OTA_PASSWORD);
+    web->on("/", rootPage);
+  }
   web->begin();
   MDNS.addService("http", "tcp", 80);
   started = true;
@@ -144,6 +146,14 @@ void loop() {
       return;
     }
     start();
+  }
+  // Wi-Fi went away (e.g. turned off because Bluetooth is delivering): stop
+  // listening, and start again next time it connects.
+  if (WiFi.status() != WL_CONNECTED && !active) {
+    ArduinoOTA.end();
+    web->stop();
+    started = false;
+    return;
   }
   ArduinoOTA.handle();
   web->handleClient();

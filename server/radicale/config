@@ -1,0 +1,39 @@
+# Radicale configuration for the bundled docker-compose.yml.
+# Mounted read-only at /config/config in the radicale container.
+# Reference: https://radicale.org/v3.html#configuration
+
+[server]
+# Listen on every interface inside the container; docker-compose.yml decides
+# which host address/port it is published on.
+hosts = 0.0.0.0:5232
+max_connections = 20
+# Big enough for calendars with attachments.
+max_content_length = 100000000
+timeout = 30
+
+[auth]
+# Password login from the htpasswd file next to this one (radicale/users).
+# Create it as described in server/README.md ("Create the Radicale user").
+type = htpasswd
+htpasswd_filename = /config/users
+htpasswd_encryption = bcrypt
+# Slow down password guessing.
+delay = 1
+
+[rights]
+# Each user sees only their own calendars and reminder lists.
+type = owner_only
+
+[storage]
+filesystem_folder = /data/collections
+
+[web]
+# The built-in web page at http://<lab>:5232/ lets you create calendars and
+# reminder lists and see their URLs.
+type = internal
+
+[logging]
+level = warning
+
+[headers]
+Content-Security-Policy = default-src 'self'; object-src 'none'

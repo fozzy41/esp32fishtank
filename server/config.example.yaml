@@ -1,0 +1,127 @@
+# Tidepool fleet server configuration.
+#
+# Copy this file to config.yaml and edit it:
+#     cp config.example.yaml config.yaml
+# config.yaml holds passwords and the fleet key. It is git-ignored; never commit it.
+#
+# Any value written as  env:NAME  is read from the environment variable NAME
+# instead, e.g.  password: env:RADICALE_PASSWORD
+# FLEET_KEY in the environment overrides fleet_key below.
+
+# 32-byte AES key as 64 hex characters. Generate one with:
+#     fleet keygen
+# Put the SAME value in every display's src/secrets.h as FLEET_KEY.
+fleet_key: "0000000000000000000000000000000000000000000000000000000000000000"
+
+timezone:
+  # Sent to the displays (snapshot "tz"). POSIX TZ string, same format as TP_TZ
+  # in secrets.h. A display's own TP_TZ wins if it is set.
+  #   US Eastern  "EST5EDT,M3.2.0,M11.1.0"     US Central "CST6CDT,M3.2.0,M11.1.0"
+  #   US Mountain "MST7MDT,M3.2.0,M11.1.0"     US Pacific "PST8PDT,M3.2.0,M11.1.0"
+  #   UK "GMT0BST,M3.5.0/1,M10.5.0"            Central Europe "CET-1CEST,M3.5.0,M10.5.0/3"
+  posix: "EST5EDT,M3.2.0,M11.1.0"
+  # Used by the server itself: all-day events, date-only reminders, the status
+  # page. IANA name, e.g. America/New_York, Europe/London.
+  iana: "America/New_York"
+
+# Seconds between snapshots when nothing changed. The protocol requires at
+# least one push every 60 s, so keep this at 60 or lower.
+push_interval: 60
+
+# Small JSON file that `fleet ota` writes and the running server watches.
+# A relative path is relative to this config file's folder.
+# In Docker this is ignored: the image sets FLEET_STATE_FILE=/data/fleet-state.json.
+state_file: fleet-state.json
+
+http:
+  # 0.0.0.0 = reachable from the LAN (displays need this for the Wi-Fi fallback).
+  bind: "0.0.0.0"
+  port: 8787          # the displays expect 8787 (FLEET_SERVER in secrets.h)
+
+ble:
+  enabled: true       # false = HTTP only
+  adapter: hci0       # `hciconfig` or `bluetoothctl list` shows your adapters
+  max_connections: 6  # most USB/onboard adapters manage 5-7 at once
+  scan_seconds: 8     # length of each scan for new displays
+  scan_interval: 20   # pause between scans
+  write_timeout: 10   # seconds per chunk write / status read
+
+glucose:
+  # nightscout (recommended) | librelinkup (unofficial, best-effort) | none
+  source: nightscout
+  interval: 60        # seconds between refreshes
+  low: 70             # mg/dL; time-in-range and the displays use these
+  high: 180
+
+  nightscout:
+    # Your Nightscout site, no trailing slash.
+    url: "https://your-site.example.com"
+    # Admin Tools > Subjects > add a subject with the "readable" role, copy its
+    # token (the same one as NIGHTSCOUT_TOKEN in secrets.h).
+    token: "readable-xxxxxxxxxxxxxxxx"
+
+  librelinkup:
+    # UNOFFICIAL. Abbott has no public API; this may break without notice.
+    # Use a LibreLinkUp *follower* account (share from the Libre 3 app, accept
+    # in the LibreLinkUp app), not your Libre 3 account.
+    email: ""
+    password: ""      # e.g. env:LLU_PASSWORD
+    # "" = global endpoint (it redirects to your region automatically).
+    # Or force one: us, eu, eu2, de, fr, jp, ap, au, ae, ca, la
+    region: ""
+    # App version sent in the "version" header. Raise it if logins start
+    # failing with a version error after a LibreLinkUp app update.
+    version: "4.12.0"
+    patient_id: ""    # "" = the first person this account follows
+
+weather:
+  enabled: true
+  interval: 900       # 15 min; Open-Meteo is free and needs no key
+  lat: 40.7128
+  lon: -74.0060
+  unit: F             # F or C
+
+lab:
+  enabled: true
+  interval: 30
+  disk_mount: "/"     # disk % is for this mount point (in Docker: a mounted path, see compose)
+
+  docker:
+    enabled: true
+    socket: /var/run/docker.sock   # read-only access is enough
+    # Containers that are supposed to be stopped (one-shot jobs etc.).
+    ignore: []
+    #  - certbot
+
+  # Optional HTTP health checks; each becomes a lab item (ok true/false).
+  checks: []
+  #  - name: immich
+  #    url: http://127.0.0.1:2283/api/server/ping
+  #    status: 200          # expected HTTP status (default 200)
+  #  - name: nextcloud
+  #    url: https://cloud.lan/status.php
+  #    verify_tls: false    # self-signed certificate
+
+  # Optional "note" rules: the lab note shows the first rule that is overdue,
+  # else the first rule, e.g. "Backups 5 h ago". warn=true when overdue or missing.
+  # For a folder, the newest of the folder and the files directly in it counts.
+  notes: []
+  #  - label: Backups
+  #    path: /mnt/backup/latest
+  #    max_age_hours: 26
+
+calendar:
+  # Calendar events and reminders from Radicale (or any CalDAV server).
+  enabled: false
+  interval: 120
+  # The Radicale base URL. With the bundled docker-compose this is:
+  url: "http://127.0.0.1:5232/"
+  username: "me"
+  password: "change-me"   # or env:RADICALE_PASSWORD to read it from the environment
+  # Display names of calendars to show events from. [] = every calendar.
+  calendars: []
+  #  - Personal
+  #  - Family
+  # Display names of reminder lists. [] = every list that holds tasks (VTODO).
+  reminder_lists: []
+  verify_tls: true

@@ -31,11 +31,16 @@
 #ifndef NIGHTSCOUT_TOKEN
 #define NIGHTSCOUT_TOKEN ""
 #endif
-// Optional fleet server JSON endpoint (see README).
-#ifndef FLEET_URL
-#define FLEET_URL ""
+// Fleet server: shared encryption key (64 hex characters, from `fleet keygen`)
+// and its address for the Wi-Fi fallback, e.g. "http://lab.local:8787".
+#ifndef FLEET_KEY
+#define FLEET_KEY ""
 #endif
-// POSIX time zone string. Default: US Eastern.
+#ifndef FLEET_SERVER
+#define FLEET_SERVER ""
+#endif
+// POSIX time zone string. Leave empty to use the one the fleet server sends
+// (US Eastern until then).
 #ifndef TP_TZ
-#define TP_TZ "EST5EDT,M3.2.0,M11.1.0"
+#define TP_TZ ""
 #endif

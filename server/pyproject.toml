@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tidepool-fleet"
+version = "1.0.0"
+description = "Fleet server for Tidepool ESP32 displays: glucose, weather, lab, calendar and reminders over BLE and HTTP"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "aiohttp>=3.10,<4",
+    "bleak>=3.0,<4",
+    "caldav>=1.4,<4",
+    "cryptography>=42,<51",
+    "icalendar>=6,<8",
+    "psutil>=5.9,<8",
+    "pyyaml>=6,<7",
+    "recurring-ical-events>=3.3,<4",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-asyncio>=0.24"]
+
+[project.scripts]
+fleet = "tidepool_fleet.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["tidepool_fleet*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"

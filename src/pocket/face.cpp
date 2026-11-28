@@ -1,288 +1,300 @@
-// The pocket data face, laid out on the 466x466 design from the fleet page.
+// Pocket pages for the 466x466 round StopWatch, laid out on the design page's grid.
 #include "face.h"
-#include "gfx.h"
-#include "config.h"
-#include <time.h>
+#include "../common/widgets.h"
+#include "../common/prefs.h"
+#include <string.h>
+
+namespace face {
 
 static float m = 1;   // design (466 px) -> canvas scale
 static inline float M(float v) { return v * m; }
+static float CX() { return canvas.width() / 2.0f; }
 
-static const RGB C_INK = hex(0xE8F1F5), C_INK2 = hex(0x9FB6C4), C_AMBER = hex(0xF2B35C),
-                 C_TEAL = hex(0x5DD3C0), C_RED = hex(0xE86A5B), C_RING = hex(0x1C2A36), C_STALE = hex(0x6B7F8C);
-
-// ------------------------------------------------------------- text ----
-
-static const lgfx::IFont* fontFor(float px, float* scale) {
-  static const struct { const lgfx::IFont* f; int n; } fonts_[] = {
-    {&fonts::DejaVu12, 12}, {&fonts::DejaVu18, 18}, {&fonts::DejaVu24, 24},
-    {&fonts::DejaVu40, 40}, {&fonts::DejaVu56, 56}, {&fonts::DejaVu72, 72}};
-  for (auto& e : fonts_)
-    if (e.n >= px * 0.95f) { *scale = px / e.n; return e.f; }
-  *scale = px / 72;
-  return &fonts::DejaVu72;
+const char* pageName(int p) {
+  static const char* n[PAGE_COUNT] = {"Glucose", "Next up", "Agenda", "Lab & weather", "Bowl"};
+  return n[(p % PAGE_COUNT + PAGE_COUNT) % PAGE_COUNT];
 }
 
-// DejaVu Sans runs wider than the design's font, so sizes are scaled down a little.
-static const float TK = 0.84f;
-
-static void setFontPx(float px) {
-  float sc;
-  canvas.setFont(fontFor(M(px * TK), &sc));
-  canvas.setTextSize(sc);
-}
-
-static float textW(const char* s, float px) {
-  setFontPx(px);
-  return canvas.textWidth(s);
-}
-
-// Draw text with its top-left at (x, y) in canvas pixels, with a soft shadow.
-static void txt(const char* s, float x, float y, float px, RGB c, bool shadow = true) {
-  setFontPx(px);
-  canvas.setTextDatum(top_left);
-  if (shadow) {
-    canvas.setTextColor(colRaw({0, 0, 0}));
-    canvas.drawString(s, x + M(2), y + M(2));
-  }
-  canvas.setTextColor(colRaw(c));
-  canvas.drawString(s, x, y);
-}
-
-// A row of pieces separated by middle dots, centred on cx.
-struct Piece { const char* s; RGB c; bool degree; };
-static void dotRow(const Piece* p, int n, float cx, float y, float px, RGB dotC) {
-  float k = px * TK, gap = M(k * 0.55f), deg = M(k * 0.32f);
-  float total = 0;
-  for (int i = 0; i < n; ++i) total += textW(p[i].s, px) + (p[i].degree ? deg : 0) + (i ? gap * 2 : 0);
+// Pieces of text separated by middle dots, centred.
+struct Piece { const char* s; RGB c; };
+static void dotRow(ui::Font f, const Piece* p, int n, float cx, float y, RGB dotC, bool shadow) {
+  float gap = ui::height(f) * 0.45f, total = 0;
+  for (int i = 0; i < n; ++i) total += ui::width(f, p[i].s) + (i ? gap * 2 : 0);
   float x = cx - total / 2;
   for (int i = 0; i < n; ++i) {
-    if (i) {
-      canvas.fillCircle(x + gap, y + M(k * 0.6f), max(1.0f, M(k * 0.09f)), colRaw(dotC));
-      x += gap * 2;
-    }
-    txt(p[i].s, x, y, px, p[i].c);
-    x += textW(p[i].s, px);
-    if (p[i].degree) {
-      float r = M(k * 0.11f);
-      canvas.drawCircle(x + r + M(1), y + M(k * 0.2f), r, colRaw(p[i].c));
-      canvas.drawCircle(x + r + M(1), y + M(k * 0.2f), r - 1, colRaw(p[i].c));
-      x += deg;
-    }
+    if (i) { ui::dot(x + gap, y + ui::height(f) * 0.52f, ui::height(f) * 0.07f, dotC); x += gap * 2; }
+    x += ui::text(f, p[i].s, x, y, p[i].c, 0, shadow);
   }
 }
 
-// ----------------------------------------------------------- glucose ---
+// --------------------------------------------------------------- ring ---
 
-int glucoseDelta(const GlucoseData& g) {
-  if (!g.valid || g.n < 2) return INT16_MIN;
-  uint32_t dt = g.r[0].t - g.r[1].t;
-  if (dt < 180 || dt > 600) return INT16_MIN;
-  return (int)g.r[0].sgv - (int)g.r[1].sgv;
+static void ringTrack() {
+  smoothArc(CX(), CX(), M(221), 0, 360, M(13), colRaw(TH.track));
 }
 
-static void fmtGlucose(char* out, size_t n, int mgdl) {
-  if (TP_MMOL) snprintf(out, n, "%.1f", mgdl / 18.0f);
-  else snprintf(out, n, "%d", mgdl);
-}
-
-static void fmtDelta(char* out, size_t n, int d) {
-  if (TP_MMOL) snprintf(out, n, "%+.1f", d / 18.0f);
-  else snprintf(out, n, "%+d", d);
-}
-
-static RGB rangeColor(int sgv) { return sgv < TP_LOW ? C_RED : sgv > TP_HIGH ? C_AMBER : C_TEAL; }
-
-// Trend arrow: angle 0 = flat (pointing right), -90 = straight up.
-static void arrow(float x, float cy, float size, float angleDeg, bool twin, RGB c) {
-  uint16_t cc = colRaw(c);
-  float a = angleDeg * 0.0174533f, ca = cosf(a), sa = sinf(a);
-  auto one = [&](float ox) {
-    float cx = x + size * 0.5f + ox;
-    float tx = cx + ca * size * 0.5f, ty = cy + sa * size * 0.5f;     // tip
-    float bx = cx - ca * size * 0.5f, by = cy - sa * size * 0.5f;     // tail
-    float hx = cx + ca * size * 0.05f, hy = cy + sa * size * 0.05f;   // head base
-    float nx = -sa, ny = ca;
-    thickSeg(bx, by, hx, hy, size * 0.16f, size * 0.16f, cc);
-    canvas.fillTriangle(tx, ty, hx + nx * size * 0.32f, hy + ny * size * 0.32f, hx - nx * size * 0.32f, hy - ny * size * 0.32f, cc);
-  };
-  if (twin) { one(-size * 0.22f); one(size * 0.22f); }
-  else one(0);
-}
-
-static bool directionArrow(const char* d, float* angle, bool* twin) {
-  struct { const char* name; float a; bool twin; } map[] = {
-    {"DoubleUp", -90, true}, {"SingleUp", -90, false}, {"FortyFiveUp", -45, false}, {"Flat", 0, false},
-    {"FortyFiveDown", 45, false}, {"SingleDown", 90, false}, {"DoubleDown", 90, true}};
-  for (auto& e : map)
-    if (strcmp(d, e.name) == 0) { *angle = e.a; *twin = e.twin; return true; }
-  return false;
-}
-
-// ------------------------------------------------------------- ring ----
-
-static void ring(const GlucoseData& g, uint32_t now) {
-  float cx = canvas.width() / 2.0f, cy = canvas.height() / 2.0f;
-  float r0 = M(221 - 6.5f), r1 = M(221 + 6.5f);
-  canvas.fillArc(cx, cy, r0, r1, 0, 360, colRaw(C_RING));
-  if (!g.valid || now == 0) return;
-  // 36 five-minute slots, oldest at 12 o'clock, newest just before it.
+static void ringReadings(const fleet::Glucose& g, uint32_t now) {
+  ringTrack();
+  if (!g.valid || !now) return;
   for (int i = 0; i < g.n; ++i) {
     uint32_t age = now > g.r[i].t ? now - g.r[i].t : 0;
     int slot = 35 - (int)(age / 300);
     if (slot < 0) break;
-    float a0 = 270 + slot * 10 + 0.8f;
-    canvas.fillArc(cx, cy, r0, r1, a0, a0 + 8.4f, colRaw(rangeColor(g.r[i].sgv)));
+    float a0 = 270 + slot * 10;
+    smoothArc(CX(), CX(), M(221), a0 + 2.2f, a0 + 7.8f, M(11), colRaw(w::rangeColor(g, g.r[i].sgv)));
   }
 }
 
-// ------------------------------------------------------------- face ----
-
-static void wifiIcon(float x, float y, float s, RGB c) {
-  uint16_t cc = colRaw(c);
-  float cx = x + s * 0.5f, cy = y + s * 0.85f;
-  canvas.fillArc(cx, cy, s * 0.62f, s * 0.75f, 225, 315, cc);
-  canvas.fillArc(cx, cy, s * 0.34f, s * 0.47f, 225, 315, cc);
-  canvas.fillCircle(cx, cy - s * 0.05f, s * 0.1f, cc);
+static void ringProgress(float frac, RGB c) {
+  ringTrack();
+  if (frac > 0.005f) smoothArc(CX(), CX(), M(221), 270, 270 + 360 * clampf(frac, 0, 1), M(11), colRaw(c));
 }
 
-void face::draw(const GlucoseData& g, const FleetData& f, const NetStatus& s, uint32_t now, int batteryPct,
-                bool hideBottom) {
+// ------------------------------------------------------------- common ---
+
+static void clockTop(uint32_t now, float y, bool shadow) {
+  char hm[8];
+  w::hm(now, hm, sizeof(hm));
+  const char* ap = w::ampm(now);
+  float wd = ui::width(ui::LIGHT46, hm) + (ap[0] ? ui::width(ui::TEXT17, ap) + M(6) : 0);
+  float x = CX() - wd / 2;
+  x += ui::text(ui::LIGHT46, hm, x, M(y), TH.ink, 0, shadow);
+  if (ap[0]) ui::text(ui::TEXT17, ap, x + M(6), M(y) + ui::height(ui::LIGHT46) - ui::height(ui::TEXT17) - M(4), TH.ink2, 0, shadow);
+}
+
+static void statusRow(const fleet::Snapshot& s, const fleet::Status& st, int bat, float y, bool shadow) {
+  char b[12], t[12];
+  Piece p[3];
+  int n = 0;
+  const char* link = st.source == fleet::SRC_DEMO ? "Demo" : st.source == fleet::SRC_NONE ? "No link" : nullptr;
+  bool iconBt = st.source == fleet::SRC_BLE, iconWifi = st.source == fleet::SRC_WIFI || st.source == fleet::SRC_NIGHTSCOUT;
+  if (link) p[n++] = {link, st.source == fleet::SRC_DEMO ? TH.warn : TH.bad};
+  if (bat >= 0) { snprintf(b, sizeof(b), "%d%%", bat); p[n++] = {b, TH.ink2}; }
+  bool wx = s.w.valid;
+  if (wx) { snprintf(t, sizeof(t), "%d°", s.w.t); p[n++] = {t, TH.ink2}; }
+  float iconW = (iconBt || iconWifi) ? M(24) : 0;
+  float wxW = wx ? M(28) : 0;
+  float gap = ui::height(ui::TEXT20) * 0.45f, total = iconW + wxW;
+  for (int i = 0; i < n; ++i) total += ui::width(ui::TEXT20, p[i].s) + (i ? gap * 2 : 0);
+  float x = CX() - total / 2;
+  if (iconBt) ui::btIcon(x, M(y + 1), M(19), TH.ink2);
+  if (iconWifi) ui::wifiIcon(x, M(y), M(20), TH.ink2);
+  x += iconW;
+  for (int i = 0; i < n; ++i) {
+    if (i) { ui::dot(x + gap, M(y) + ui::height(ui::TEXT20) * 0.52f, M(1.6f), TH.ink2); x += gap * 2; }
+    if (wx && i == n - 1) { ui::weatherIcon(s.w.code, x + M(12), M(y + 11), M(24), TH.ink2); x += wxW; }
+    x += ui::text(ui::TEXT20, p[i].s, x, M(y), p[i].c, 0, shadow);
+  }
+}
+
+static void glucoseBig(const fleet::Glucose& g, uint32_t now, float y, ui::Font f, float arrowSize, bool shadow) {
+  char v[12];
+  if (!g.valid) {
+    ui::text(f, "---", CX(), M(y), TH.ink2, 1, shadow);
+    return;
+  }
+  bool st = w::stale(g, now);
+  int sgv = g.r[0].sgv;
+  w::glucose(sgv, v, sizeof(v));
+  RGB c = st ? TH.ink2 : sgv < g.low ? TH.bad : TH.ink;
+  bool arrow = !st && strcmp(g.dir, "NONE") && g.dir[0];
+  bool twin = strncmp(g.dir, "Double", 6) == 0;
+  float aw = arrow ? M(arrowSize) * (twin ? 1.35f : 1.0f) + M(8) : 0;
+  float wd = ui::width(f, v) + aw;
+  float x = CX() - wd / 2;
+  x += ui::text(f, v, x, M(y), c, 0, shadow);
+  if (arrow) ui::trendArrow(g.dir, x + M(8) + (twin ? M(arrowSize) * 0.18f : 0), M(y) + ui::height(f) * 0.5f, M(arrowSize), TH.warn);
+}
+
+// ----------------------------------------------------------- pages ---
+
+static void pageGlucose(const fleet::Snapshot& s, const fleet::Status& st, uint32_t now, int bat, bool hideBottom) {
+  const fleet::Glucose& g = s.g;
+  bool sh = prefs::p.scene;
+  ringReadings(g, now);
+  clockTop(now, 38, sh);
+  statusRow(s, st, bat, 94, sh);
+  glucoseBig(g, now, 122, ui::NUM134, 52, sh);
+
+  char dl[12], ag[24], tir[24];
+  Piece p[3];
+  int n = 0;
+  if (g.valid) {
+    bool stl = w::stale(g, now);
+    int d = w::glucoseDelta(g);
+    if (d != INT16_MIN && !stl) { w::delta(d, dl, sizeof(dl)); p[n++] = {dl, TH.warn}; }
+    uint32_t age = w::readingAge(g, now);
+    if (now) {
+      unsigned mins = age / 60;
+      if (mins < 1) snprintf(ag, sizeof(ag), "just now");
+      else if (mins < 120) snprintf(ag, sizeof(ag), "%u min ago", mins);
+      else snprintf(ag, sizeof(ag), "%u h ago", mins / 60);
+      p[n++] = {ag, stl ? TH.bad : TH.warn};
+    }
+    if (g.tir >= 0) { snprintf(tir, sizeof(tir), "%d%% in range", g.tir); p[n++] = {tir, TH.warn}; }
+    dotRow(ui::TEXT23, p, n, CX(), M(268), TH.warn, sh);
+  } else {
+    const char* msg = st.error[0] ? st.error : "Waiting for data";
+    ui::textFit(ui::TEXT20, msg, CX(), M(270), M(330), st.error[0] ? TH.bad : TH.ink2, 1, sh);
+  }
+
+  // Lab stats.
+  const fleet::Lab& l = s.lab;
+  static const char* labels[4] = {"CPU", "TEMP", "DISK", "MEM"};
+  int vals[4] = {l.cpu, l.temp, l.disk, l.mem};
+  char b[12];
+  for (int k = 0; k < 4; ++k) {
+    float cx = M(70 + (396 - 70) * (k + 0.5f) / 4);
+    bool have = l.valid && vals[k] >= 0;
+    if (have) snprintf(b, sizeof(b), k == 1 ? "%d°" : "%d%%", vals[k]);
+    else snprintf(b, sizeof(b), "--");
+    ui::text(ui::NUM34, b, cx, M(310), have ? TH.ink : TH.ink2, 1, sh);
+    ui::text(ui::TEXT15, labels[k], cx, M(350), TH.ink2, 1, sh);
+  }
+
+  if (hideBottom) return;
+  // Bottom line: the next event if it's soon, otherwise services.
+  int idx;
+  int mins = w::minutesToNext(s, now, &idx);
+  char line[64];
+  if (mins >= 0 && mins <= 180) {
+    char when[24];
+    w::eventWhen(s.cal[idx], now, when, sizeof(when));
+    snprintf(line, sizeof(line), "%s %s", s.cal[idx].t, when);
+    ui::dot(CX() - M(120), M(398), M(5), TH.warn);
+    ui::textFit(ui::TEXT20, line, CX() - M(108), M(386), M(240), TH.warn, 0, sh);
+  } else if (l.valid && l.up >= 0) {
+    if (l.down > 0) snprintf(line, sizeof(line), "%d up, %d down", l.up, l.down);
+    else snprintf(line, sizeof(line), "%d services", l.up);
+    RGB c = l.down > 0 ? TH.bad : TH.ok;
+    float wd = ui::width(ui::TEXT20, line) + M(16);
+    ui::dot(CX() - wd / 2 + M(5), M(398), M(5), c);
+    ui::text(ui::TEXT20, line, CX() - wd / 2 + M(16), M(386), c, 0, sh);
+  }
+}
+
+static void pageNext(const fleet::Snapshot& s, const fleet::Status&, uint32_t now, int bat) {
+  bool sh = prefs::p.scene;
+  int idx;
+  int mins = w::minutesToNext(s, now, &idx);
+  ringProgress(mins >= 0 ? 1 - fminf(mins, 120) / 120.0f : 0, TH.accent);
+  ui::text(ui::TEXT20, "NEXT", CX(), M(86), TH.ink2, 1, sh);
+  char big[12], unit[12];
+  if (mins < 0) {
+    ui::text(ui::TEXT32, "Nothing scheduled", CX(), M(190), TH.ink, 1, sh);
+  } else {
+    if (mins < 100) { snprintf(big, sizeof(big), "%d", mins); snprintf(unit, sizeof(unit), mins == 1 ? "minute" : "minutes"); }
+    else if (mins < 24 * 60) { snprintf(big, sizeof(big), "%d:%02d", mins / 60, mins % 60); snprintf(unit, sizeof(unit), "hours"); }
+    else { snprintf(big, sizeof(big), "%d", mins / 1440); snprintf(unit, sizeof(unit), mins / 1440 == 1 ? "day" : "days"); }
+    ui::text(ui::NUM134, big, CX(), M(112), TH.ink, 1, sh);
+    ui::text(ui::TEXT23, unit, CX(), M(256), TH.ink2, 1, sh);
+    const fleet::Event& e = s.cal[idx];
+    ui::textFit(ui::TEXT32, e.t, CX(), M(294), M(340), TH.ink, 1, sh);
+    char when[24], line[64];
+    w::eventWhen(e, now, when, sizeof(when));
+    if (e.loc[0]) snprintf(line, sizeof(line), "%s · %s", when, e.loc);
+    else snprintf(line, sizeof(line), "%s", when);
+    ui::textFit(ui::TEXT20, line, CX(), M(336), M(300), TH.ink2, 1, sh);
+  }
+  // Glucose and battery underneath.
+  if (s.g.valid) {
+    char v[12], b[12], row[40];
+    w::glucose(s.g.r[0].sgv, v, sizeof(v));
+    if (bat >= 0) snprintf(b, sizeof(b), "%d%%", bat);
+    bool st = w::stale(s.g, now);
+    float gw = ui::width(ui::TEXT26, v), aw = st ? 0 : M(26);
+    snprintf(row, sizeof(row), "%s", bat >= 0 ? b : "");
+    float bw = row[0] ? ui::width(ui::TEXT26, row) + M(30) : 0;
+    float x = CX() - (gw + aw + bw) / 2;
+    x += ui::text(ui::TEXT26, v, x, M(370), st ? TH.ink2 : TH.warn, 0, sh);
+    if (!st) ui::trendArrow(s.g.dir, x + M(6), M(370) + ui::height(ui::TEXT26) * 0.55f, M(18), TH.warn);
+    x += aw;
+    if (row[0]) {
+      ui::dot(x + M(12), M(370) + ui::height(ui::TEXT26) * 0.55f, M(2), TH.warn);
+      ui::text(ui::TEXT26, row, x + M(28), M(370), TH.warn, 0, sh);
+    }
+  }
+}
+
+static void pageAgenda(const fleet::Snapshot& s, uint32_t now) {
+  bool sh = prefs::p.scene;
+  ringTrack();
+  char d[40];
+  w::longDate(now, d, sizeof(d));
+  ui::textFit(ui::TEXT20, d, CX(), M(58), M(280), TH.ink2, 1, sh);
+  w::agenda(M(78), M(96), M(310), M(300), s, now, ui::TEXT20, ui::TEXT15, 5, 4);
+}
+
+static void tile(float x, float y, float wd, const char* label, int val, bool deg, RGB fill) {
+  char b[12];
+  if (val >= 0) snprintf(b, sizeof(b), deg ? "%d°" : "%d%%", val);
+  else snprintf(b, sizeof(b), "--");
+  ui::text(ui::TEXT15, label, x, M(y), TH.ink2);
+  ui::text(ui::NUM34, b, x, M(y + 18), val >= 0 ? TH.ink : TH.ink2);
+  ui::bar(x, M(y + 60), wd, M(6), val >= 0 ? val / 100.0f : 0, fill, TH.track);
+}
+
+static void pageLab(const fleet::Snapshot& s, uint32_t now) {
+  ringTrack();
+  const fleet::Weather& wx = s.w;
+  if (wx.valid) {
+    char t[12], hl[32];
+    snprintf(t, sizeof(t), "%d°", wx.t);
+    ui::weatherIcon(wx.code, M(150), M(112), M(78), TH.ink);
+    ui::text(ui::NUM48, t, M(204), M(78), TH.ink);
+    ui::textFit(ui::TEXT17, wx.desc, M(204), M(132), M(150), TH.ink2);
+    snprintf(hl, sizeof(hl), "H %d°  L %d°", wx.hi, wx.lo);
+    ui::text(ui::TEXT15, hl, M(204), M(154), TH.ink2);
+    if (wx.rainAt && now && wx.rainAt > now) {
+      char when[16], line[32];
+      w::hm(wx.rainAt, when, sizeof(when));
+      snprintf(line, sizeof(line), "Rain at %s %s", when, w::ampm(wx.rainAt));
+      ui::text(ui::TEXT15, line, CX(), M(182), TH.warn, 1);
+    }
+  } else {
+    ui::text(ui::TEXT20, "No weather yet", CX(), M(110), TH.ink2, 1);
+  }
+  const fleet::Lab& l = s.lab;
+  float x0 = M(98), x1 = M(246), tw = M(122);
+  tile(x0, 212, tw, "CPU", l.valid ? l.cpu : -1, false, TH.accent);
+  tile(x1, 212, tw, "MEMORY", l.valid ? l.mem : -1, false, TH.accent);
+  tile(x0, 290, tw, "DISK", l.valid ? l.disk : -1, false, l.disk > 85 ? TH.bad : l.disk > 70 ? TH.warn : TH.accent);
+  tile(x1, 290, tw, "TEMP", l.valid ? l.temp : -1, true, l.temp > 75 ? TH.bad : TH.accent);
+  if (l.valid) {
+    char line[64];
+    if (l.down > 0) {
+      const char* first = "";
+      for (int i = 0; i < l.nItems; ++i) if (!l.items[i].ok) { first = l.items[i].n; break; }
+      snprintf(line, sizeof(line), "%s down%s", first, l.down > 1 ? " +more" : "");
+      ui::dot(CX() - M(100), M(386), M(5), TH.bad);
+      ui::textFit(ui::TEXT17, line, CX() - M(88), M(376), M(190), TH.bad);
+    } else if (l.note[0]) {
+      ui::textFit(ui::TEXT17, l.note, CX(), M(376), M(240), l.warn ? TH.warn : TH.ink2, 1);
+    } else if (l.up >= 0) {
+      snprintf(line, sizeof(line), "%d services up", l.up);
+      ui::text(ui::TEXT17, line, CX(), M(376), TH.ok, 1);
+    }
+  }
+}
+
+void draw(int page, const fleet::Snapshot& s, const fleet::Status& st, uint32_t now, int bat, bool hideBottom) {
   m = canvas.width() / 466.0f;
-  float cx = canvas.width() / 2.0f;
-  char buf[48];
-
-  ring(g, now);
-
-  // Clock.
-  if (now) {
-    time_t tt = now;
-    struct tm lt;
-    localtime_r(&tt, &lt);
-    char hh[4], mm[4];
-    snprintf(hh, sizeof(hh), "%02d:", lt.tm_hour);
-    snprintf(mm, sizeof(mm), "%02d", lt.tm_min);
-    float w = textW(hh, 46) + textW(mm, 46);
-    txt(hh, cx - w / 2, M(40), 46, C_INK);
-    txt(mm, cx - w / 2 + textW(hh, 46), M(40), 46, C_INK);
-  } else {
-    float w = textW("--:--", 46);
-    txt("--:--", cx - w / 2, M(40), 46, C_INK2);
-  }
-
-  // Status line: Wi-Fi, battery, weather.
-  {
-    Piece p[3];
-    int n = 0;
-    char bat[16], wx[16];
-    if (s.demo) p[n++] = {"DEMO", C_AMBER, false};
-    else if (!s.wifiUp) p[n++] = {"No Wi-Fi", C_RED, false};
-    else p[n++] = {"Wi-Fi", C_INK2, false};
-    if (batteryPct >= 0) { snprintf(bat, sizeof(bat), "%d%%", batteryPct); p[n++] = {bat, C_INK2, false}; }
-    if (f.valid && f.weatherF > -999) { snprintf(wx, sizeof(wx), "%d", f.weatherF); p[n++] = {wx, C_INK2, true}; }
-    dotRow(p, n, cx + M(12), M(94), 21, C_INK2);
-    if (!s.demo && s.wifiUp) {
-      float total = 0;
-      for (int i = 0; i < n; ++i) total += textW(p[i].s, 21) + (p[i].degree ? M(21 * TK * 0.32f) : 0) + (i ? M(21 * TK * 0.55f) * 2 : 0);
-      wifiIcon(cx + M(12) - total / 2 - M(24), M(95), M(18), C_INK2);
-    }
-  }
-
-  // Glucose value and arrow.
-  bool have = g.valid && g.n > 0;
-  uint32_t age = have && now > g.r[0].t ? now - g.r[0].t : 0;
-  bool stale = have && now && age > TP_STALE_MIN * 60u;
-  if (have) {
-    int sgv = g.r[0].sgv;
-    fmtGlucose(buf, sizeof(buf), sgv);
-    RGB vc = stale ? C_STALE : sgv < TP_LOW ? C_RED : C_INK;
-    float ang = 0;
-    bool twin = false, hasArrow = !stale && directionArrow(g.direction, &ang, &twin);
-    float aw = hasArrow ? M(twin ? 70 : 52) : 0;
-    float w = textW(buf, 134) + (hasArrow ? M(6) + aw : 0);
-    float x = cx - w / 2;
-    txt(buf, x, M(128), 134, vc);
-    if (hasArrow) arrow(x + textW(buf, 134) + M(6) + (twin ? M(9) : 0), M(128 + 60), M(52), ang, twin, C_AMBER);
-  } else {
-    float w = textW("---", 134);
-    txt("---", cx - w / 2, M(128), 134, C_STALE);
-  }
-
-  // Delta, age, time in range.
-  {
-    Piece p[3];
-    int n = 0;
-    char dl[12], ag[20], tir[24];
-    if (have) {
-      int d = glucoseDelta(g);
-      if (d != INT16_MIN && !stale) { fmtDelta(dl, sizeof(dl), d); p[n++] = {dl, C_AMBER, false}; }
-      if (now) {
-        unsigned mins = age / 60;
-        if (mins < 1) snprintf(ag, sizeof(ag), "just now");
-        else if (mins < 120) snprintf(ag, sizeof(ag), "%u min ago", mins);
-        else snprintf(ag, sizeof(ag), "%u h ago", mins / 60);
-        p[n++] = {ag, stale ? C_RED : C_AMBER, false};
-      }
-      if (g.tirPct >= 0) { snprintf(tir, sizeof(tir), "%d%% in range", g.tirPct); p[n++] = {tir, C_AMBER, false}; }
-      dotRow(p, n, cx, M(268), 23, C_AMBER);
-    } else {
-      const char* msg = s.error[0] ? s.error : !s.wifiConfigured ? "Add Wi-Fi in secrets.h"
-                      : !s.wifiUp ? "Connecting to Wi-Fi" : "Waiting for Nightscout";
-      float w = textW(msg, 21);
-      txt(msg, cx - w / 2, M(270), 21, s.error[0] ? C_RED : C_INK2);
-    }
-  }
-
-  // Fleet stats.
-  {
-    static const char* labels[4] = {"CPU", "TEMP", "DISK", "MEM"};
-    int vals[4] = {f.cpu, f.temp, f.disk, f.mem};
-    for (int k = 0; k < 4; ++k) {
-      float colX = M(70 + (396 - 70) * (k + 0.5f) / 4);
-      bool deg = k == 1;
-      if (f.valid && vals[k] >= 0) snprintf(buf, sizeof(buf), deg ? "%d" : "%d%%", vals[k]);
-      else snprintf(buf, sizeof(buf), "--");
-      float w = textW(buf, 34) + (deg && f.valid && vals[k] >= 0 ? M(9) : 0);
-      txt(buf, colX - w / 2, M(312), 34, f.valid ? C_INK : C_STALE);
-      if (deg && f.valid && vals[k] >= 0) {
-        float r = M(3.5f);
-        canvas.drawCircle(colX - w / 2 + textW(buf, 34) + r + M(1), M(317), r, colRaw(C_INK));
-        canvas.drawCircle(colX - w / 2 + textW(buf, 34) + r + M(1), M(317), r - 1, colRaw(C_INK));
-      }
-      float lw = textW(labels[k], 15);
-      txt(labels[k], colX - lw / 2, M(348), 15, C_INK2);
-    }
-  }
-
-  // Services and fleet note.
-  if (!hideBottom && f.valid && (f.servicesUp >= 0 || f.note[0])) {
-    char sv[48];
-    float w[2];
-    const char* str[2] = {nullptr, nullptr};
-    RGB dc[2];
-    int n = 0;
-    if (f.servicesUp >= 0) {
-      if (f.servicesDown > 0) snprintf(sv, sizeof(sv), "%d up, %d down", f.servicesUp, f.servicesDown);
-      else snprintf(sv, sizeof(sv), "%d services", f.servicesUp);
-      str[n] = sv; dc[n] = f.servicesDown > 0 ? C_RED : C_TEAL; ++n;
-    }
-    if (f.note[0]) { str[n] = f.note; dc[n] = f.noteWarn ? C_AMBER : C_TEAL; ++n; }
-    float dot = M(15), gap = M(22), total = 0;
-    for (int i = 0; i < n; ++i) { w[i] = textW(str[i], 20); total += dot + w[i] + (i ? gap : 0); }
-    float px = cx - total / 2;
-    for (int i = 0; i < n; ++i) {
-      if (i) px += gap;
-      canvas.fillCircle(px + M(5), M(386 + 10), M(5), colRaw(dc[i]));
-      txt(str[i], px + dot, M(386), 20, dc[i]);
-      px += dot + w[i];
-    }
+  switch (page) {
+    case GLUCOSE: pageGlucose(s, st, now, bat, hideBottom); break;
+    case NEXT: pageNext(s, st, now, bat); break;
+    case AGENDA: pageAgenda(s, now); break;
+    case LAB: pageLab(s, now); break;
+    default: break;
   }
 }
 
-void face::toast(const char* text, float alpha) {
+void toast(const char* text, float alpha) {
   if (alpha <= 0) return;
   m = canvas.width() / 466.0f;
-  float w = textW(text, 22) + M(32), h = M(40);
-  float x = canvas.width() / 2.0f - w / 2, y = M(398) - h / 2;
-  canvas.fillRoundRect(x, y, w, h, h / 2, colRaw(mix({0, 0, 0}, hex(0x0F3047), alpha)));
-  txt(text, x + M(16), y + M(8), 22, mix({0, 0, 0}, C_INK, alpha), false);
+  float wd = ui::width(ui::TEXT23, text) + M(36), h = M(42);
+  float x = CX() - wd / 2, y = M(400) - h / 2;
+  ui::panel(x, y, wd, h, h / 2, mix(TH.bgBottom, TH.panel, alpha));
+  ui::text(ui::TEXT23, text, CX(), y + (h - ui::height(ui::TEXT23)) / 2, mix(TH.panel, TH.ink, alpha), 1);
 }
+
+}  // namespace face

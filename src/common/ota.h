@@ -9,7 +9,8 @@
 
 namespace ota {
 // role names the device on the network: tidepool-<role>.local.
-// startWifi: connect to WIFI_SSID here (false if the app manages Wi-Fi itself).
+// startWifi: connect to WIFI_SSID here (false if the app manages Wi-Fi itself,
+// as the fleet link does: Wi-Fi is on only as a fallback or for updates).
 void begin(const char* role, bool startWifi);
 // Call every loop iteration.
 void loop();

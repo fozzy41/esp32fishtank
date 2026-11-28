@@ -1,0 +1,13 @@
+# Local settings and secrets: never commit these.
+config.yaml
+radicale/users
+data/
+fleet-state.json
+.fleet-state-*
+# Python build/test leftovers
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/

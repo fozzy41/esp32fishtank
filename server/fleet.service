@@ -1,0 +1,39 @@
+# systemd unit for running the fleet server without Docker.
+#
+# Assumes the install from README.md ("systemd route"):
+#   /opt/tidepool-fleet/venv     Python virtual environment with tidepool-fleet installed
+#   /etc/tidepool-fleet/config.yaml
+#   user "tidepool" in the "bluetooth" group (and "docker" group for lab stats)
+#
+# Install:
+#   sudo cp fleet.service /etc/systemd/system/tidepool-fleet.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now tidepool-fleet
+#   journalctl -u tidepool-fleet -f
+
+[Unit]
+Description=Tidepool fleet server (BLE + HTTP snapshots for the displays)
+Wants=network-online.target bluetooth.service
+After=network-online.target bluetooth.service
+
+[Service]
+Type=simple
+User=tidepool
+Group=tidepool
+SupplementaryGroups=bluetooth
+# Optional: secrets for env:NAME values in config.yaml, e.g. RADICALE_PASSWORD=...
+EnvironmentFile=-/etc/tidepool-fleet/env
+# state_file in config.yaml should point here, e.g. /var/lib/tidepool-fleet/fleet-state.json
+StateDirectory=tidepool-fleet
+ExecStart=/opt/tidepool-fleet/venv/bin/fleet run -c /etc/tidepool-fleet/config.yaml
+Restart=on-failure
+RestartSec=10
+
+# Hardening that still allows D-Bus (BlueZ), the Docker socket and reading the disk.
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=read-only
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

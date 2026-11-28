@@ -1,0 +1,5 @@
+# Copy to radicale/users and replace this line with your own user, made with
+#   htpasswd -B -c radicale/users me        (package apache2-utils)
+# or, without installing anything:
+#   docker run --rm httpd:2.4-alpine htpasswd -nbB me 'your-password' > radicale/users
+# Format: username:bcrypt-hash   (one user per line; lines starting with # are ignored)

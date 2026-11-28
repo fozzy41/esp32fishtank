@@ -1,9 +1,9 @@
 #pragma once
-// Six keychain aquariums. Each is simulated in a 240x240 design space and
+// Seven keychain aquariums (the six from the design page plus the rock pool). Each is simulated in a 240x240 design space and
 // scaled to the canvas, so they look the same as the design page.
 
 namespace bowls {
-static const int COUNT = 6;
+static const int COUNT = 7;
 const char* name(int i);
 void select(int i);          // switch bowl (re-seeds it)
 int current();

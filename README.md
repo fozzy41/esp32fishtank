@@ -1,210 +1,189 @@
 # Tidepool fleet
 
-Firmware for the Tidepool screens: small displays that show your glucose and
-home-lab status, with fish swimming behind them.
+Small screens around the house that show your glucose, calendar, reminders,
+lab stats, weather and the time, with fish swimming behind them.
 
-This repo currently has:
+```
+  Nightscout ─┐
+  Open-Meteo ─┤                       Bluetooth (encrypted)   ┌─ StopWatch  (pocket)
+  Radicale  ──┼──► fleet server ──────────────────────────────┼─ Tab5       (wall)
+  lab stats ──┘    (your lab box)     Wi-Fi fallback          └─ Cardputer  (toolbox)
+```
 
-- **Pocket face** for the **M5Stack StopWatch** (`stopwatch` build). It shows
-  the clock, glucose from Nightscout, a 3-hour ring and fleet stats over one of
-  six keychain aquariums.
-- **Rock pool**: a standalone animated tide pool for the Tab5, Cardputer and
-  StopWatch. It shows no data.
+- **The fleet server** (`server/`) runs on your lab machine. It gathers:
+  - glucose from Nightscout, or straight from LibreLinkUp
+  - weather from Open-Meteo
+  - lab stats from the host, Docker and health checks
+  - your calendar and reminders from a self-hosted Radicale
 
-The fleet server and the other faces (7″ and 4.3″ walls, 2.8″ toolbox,
-e-ink brain map) come next.
+  It pushes all of it to every display **over Bluetooth**, encrypted with a
+  shared key.
+- **The displays** use Wi-Fi only as a fallback. If Bluetooth has been quiet for
+  3 minutes, they poll the server over Wi-Fi. If the server can't be reached at
+  all, they fetch glucose straight from Nightscout. Wi-Fi turns itself off
+  again once Bluetooth is delivering.
+- **Calendar and reminders** are self-hosted with Radicale on the lab. Your
+  phone's own Calendar and Reminders apps sync to it over CalDAV (see
+  [server/README.md](server/README.md)).
 
-## Pocket face (StopWatch)
+## The displays
 
-![Pocket face over each of the six bowls](docs/pocket-faces.png)
+Everything is drawn at full panel resolution:
+- Text is pre-rendered at exact sizes in Outfit, the typeface from the design
+  page.
+- Shapes are anti-aliased.
+- Background gradients are dithered so they don't band.
 
-| Part | What it shows |
+Every display has a **Settings** screen with these options:
+
+| Setting | Options |
 |---|---|
-| Outer ring | The last 3 hours of readings, one segment per 5 minutes, starting at 12 o'clock. Teal is in range, amber is high, red is low. |
-| Top | Clock, Wi-Fi, battery, weather (from the fleet server). |
-| Middle | Current glucose and Nightscout trend arrow. Then the change since the last reading, its age, and time in range over 24 h. |
-| Bottom | CPU, temperature, disk and memory, then services and one note from the fleet server. |
+| Theme | Deep water, 90s jet ski, Midnight, Night, Paper |
+| Background | Fish (animated scene behind the data) or Plain |
+| Bluetooth | On, Off |
+| Wi-Fi | Fallback only, Always on, Off |
+| Brightness | 20 % to 100 % |
+| Screen off | 10 s, 20 s, 1 min, 5 min, Never |
+| Glucose units | mg/dL, mmol/L |
+| Clock | 12 h, 24 h |
+| Updates | Opens over-the-air updates for 15 min |
+| Link | Read-only: where data is coming from, and the IP address |
 
-If the newest reading is more than 15 minutes old, the number turns grey and
-the age turns red.
+### StopWatch: pocket face
 
-![Low and falling, and stale with no Wi-Fi](docs/pocket-states.png)
+![StopWatch pages: glucose, next up, agenda, lab & weather, bowl, and a low alert](docs/pocket-pages.png)
 
-### The six bowls
+Pages: **Glucose · Next up · Agenda · Lab & weather · Bowl**.
 
-![Goldfish bowl, reef, jellyfish, deep sea, koi pond, betta](docs/pocket-bowls.png)
+They sit over one of seven aquariums: goldfish bowl, reef, jellyfish, deep
+sea, koi pond, betta, and the tide pool.
 
-Goldfish bowl, reef, jellyfish, deep sea, koi pond, betta. Food you drop sinks
-(or floats, on the koi pond) and the fish go after it. The StopWatch remembers
-the last bowl you were on.
+![The same face in each theme, and the tide pool bowl](docs/pocket-themes.png)
 
-### Controls
-
-| Action | Buttons | Touch |
+| | Buttons | Touch |
 |---|---|---|
 | Drop food | Feed button | Tap |
-| Next bowl | Next button | Swipe left or right |
-| Data face on/off (bowl only) | Hold the next button | – |
-| Wake the screen | Any button | Touch, or lift the watch |
-| Snooze an alert for 30 min | Any button | – |
+| Next page | Next button | Swipe up or down |
+| Next aquarium | Hold next | Swipe left or right |
+| Settings | Hold feed | Long-press |
 
-The feed button is `BtnA` and the next button is `BtnB`. If they end up on the
-wrong sides, build with `-DTP_SWAP_BUTTONS=1`.
+The watch vibrates on a low or fast-falling reading. Any button snoozes the
+alert for 30 minutes. It wakes when you lift it, press a button or touch the
+screen.
 
-The screen turns off after 20 s with no input.
+### Tab5: wall display
 
-### Low alerts
+![Tab5 pages: dashboard, agenda, tide pool, settings](docs/wall-pages.png)
 
-The StopWatch vibrates three times and turns the screen on when a new reading:
-- is at or below 70 mg/dL, or
-- drops 15 mg/dL or more in 5 minutes while under 100.
+The dashboard follows the 7″ layout from the design page:
+- clock and date, the next event, and weather with rain timing and air quality
+- the glucose card, with IOB, COB, time in range and a 3-hour line
+- six lab tiles
+- Services, Calendar and Reminders panels
 
-It buzzes once per new reading, so roughly every 5 minutes while the condition
-lasts. Any button snoozes it for 30 minutes.
+There's also a full **Agenda** page and a **Tide pool** page. Swipe left or
+right to change page, tap the tide pool to feed it, and long-press for
+Settings.
 
-**This is a convenience display, not a medical device.** Keep using your CGM's
-own app and alarms.
+![Tab5 dashboard in the 90s jet ski, Midnight, Night and Paper themes](docs/wall-themes.png)
 
-### Setup
+### Cardputer: toolbox display
 
-1. Copy `src/secrets.example.h` to `src/secrets.h`. Every build reads this
-   one file, and it's git-ignored.
-2. Fill in your Wi-Fi, an OTA password, your Nightscout URL and a Nightscout
-   token:
-   - In Nightscout, open **Admin Tools**, add a subject with the `readable`
-     role, and copy its token.
-   - Use the `https://` address of your site.
-3. Set your time zone (`TP_TZ`). The file has examples.
-4. Flash it over USB the first time:
+![Cardputer pages and themes](docs/toolbox.png)
+
+Pages: **Dashboard · Agenda · Tide pool**. All the controls are on the `G0`
+button:
+
+| Press | Action |
+|---|---|
+| Click | Next page |
+| Double-click | Feed the tide pool |
+| Hold | Settings |
+| In Settings: click | Next row |
+| In Settings: hold | Change the value |
+
+## Setup
+
+1. **Server.** Follow [server/README.md](server/README.md):
+   - run it with Docker or systemd on the lab
+   - create the Radicale user and add the CalDAV account on your phone
+   - run `fleet keygen` and put the key in `config.yaml`
+2. **Displays.** Copy `src/secrets.example.h` to `src/secrets.h` and fill in:
+   - `FLEET_KEY`: the same key as the server
+   - `FLEET_SERVER`: e.g. `http://lab.local:8787`
+   - `WIFI_SSID` and `WIFI_PASS`
+   - `OTA_PASSWORD`
+   - Nightscout, optionally, as the last-resort glucose source
+
+   `secrets.h` is git-ignored.
+3. **Flash each display once over USB:**
 
    ```sh
    pio run -e stopwatch -t upload
-   pio device monitor        # optional: shows Wi-Fi, readings and fps
+   pio run -e tab5      -t upload
+   pio run -e cardputer -t upload
    ```
 
-   After that you can update it over Wi-Fi (see [Over-the-air updates](#over-the-air-updates)).
-
-Without `secrets.h` the face runs on demo data and shows **DEMO** at the top.
-
-How it fetches data:
-- It polls Nightscout every 60 s from `/api/v1/entries/sgv.json?count=288`.
-- HTTPS certificates are checked against ESP-IDF's built-in root certificate
-  bundle, so the token isn't sent to a server that can't prove it's your site.
-- After the first sync the clock is saved to the StopWatch's RTC, so the time
-  is right at boot before Wi-Fi connects.
-
-### Fleet server format
-
-Until the fleet server exists, the stats row shows dashes. Set `FLEET_URL` to
-any URL that returns JSON like this; every field is optional:
-
-```json
-{
-  "cpu": 23, "temp": 48, "disk": 61, "mem": 37,
-  "services_up": 5, "services_down": 0,
-  "weather_f": 64,
-  "note": "Toolbox 18%", "note_level": "warn"
-}
-```
-
-### Settings
-
-These are in `src/pocket/config.h`. Override any of them with `build_flags`.
-
-| Setting | Default | |
-|---|---|---|
-| `TP_MMOL` | `0` | `1` shows mmol/L. |
-| `TP_LOW` / `TP_HIGH` | `70` / `180` | Range for colors and time in range (mg/dL). |
-| `TP_ALERT_LOW` | `70` | Buzz at or below this. |
-| `TP_ALERT_FALL` / `TP_ALERT_FALL_BELOW` | `15` / `100` | Buzz when falling this fast below this level. |
-| `TP_STALE_MIN` | `15` | Minutes until a reading counts as stale. |
-| `TP_SNOOZE_MIN` | `30` | Alert snooze after a button press. |
-| `TP_SLEEP_S` | `20` | Screen-off timeout; `0` keeps it on. |
-| `TP_BRIGHTNESS` | `170` | 0–255. |
-| `TP_POLL_S` | `60` | Polling interval for Nightscout and the fleet server. |
-
-## Rock pool
-
-![Rock pool on the Tab5 at high, falling, low and rising tide](docs/rockpool-tab5.png)
-
-An animated rock pool on a tide cycle:
-- At low tide the rocks come out of the water, the kelp floats flat and the
-  rock anemones close.
-- Tap or press the button to drop food. Long-press toggles the tide gauge.
-
-```sh
-pio run -e rockpool-tab5      -t upload   # Tab5, 1280x720 (drawn at 640x360, scaled 2x)
-pio run -e rockpool-cardputer -t upload   # Cardputer, 240x135
-pio run -e rockpool-stopwatch -t upload   # StopWatch, 466x466 round
-```
-
-Its settings are in `src/rockpool/config.h`. `TP_TIDE_PERIOD_S` defaults to
-300 s; set it to `44712` for a real 12 h 25 min tide.
-
-With Wi-Fi in `src/secrets.h` the rock pool joins your network too, but only
-for over-the-air updates.
+The displays appear to the server as `TP-tidepool-pocket`, `TP-tidepool-wall`
+and `TP-tidepool-toolbox`. The server finds and connects to them by itself.
+Without a fleet key or Nightscout, a display shows demo data.
 
 ## Over-the-air updates
 
-Every build can be updated over Wi-Fi once it has been flashed over USB with
-`WIFI_SSID`, `WIFI_PASS` and `OTA_PASSWORD` set in `src/secrets.h`. OTA stays
-off until there's a password.
+Wi-Fi is usually off while Bluetooth is working, so first open an update
+window in one of these ways:
+- On the display: **Settings → Updates**. It stays open for 15 min.
+- From the server: `fleet ota --minutes 15`. This opens every display at once.
+- Or set **Wi-Fi → Always on**.
 
-Each device appears on your network as `<hostname>.local`:
-
-| Build | Hostname | OTA build |
-|---|---|---|
-| `stopwatch` | `tidepool-pocket` | `stopwatch-ota` |
-| `rockpool-tab5` | `tidepool-rockpool-tab5` | `rockpool-tab5-ota` |
-| `rockpool-cardputer` | `tidepool-rockpool-cardputer` | `rockpool-cardputer-ota` |
-| `rockpool-stopwatch` | `tidepool-rockpool-stopwatch` | `rockpool-stopwatch-ota` |
-
-If you have two of the same device, give one a different `OTA_HOSTNAME` in
-`secrets.h` and pass `--upload-port <name>.local` when you push.
-
-**From PlatformIO** (same network, password in an environment variable):
+Then push the update:
 
 ```sh
 export TIDEPOOL_OTA_PASSWORD='your OTA password'
-pio run -e stopwatch-ota -t upload
+pio run -e stopwatch-ota -t upload     # or tab5-ota, cardputer-ota
 ```
 
-**From a browser or your phone:**
-1. Build with `pio run -e stopwatch` and find the image at
-   `.pio/build/stopwatch/firmware.bin`.
-2. Open `http://tidepool-pocket.local/update` and sign in as `admin` with your
-   OTA password.
-3. Choose the `.bin` file and press **Update Firmware**.
+You can also upload from a phone. Open `http://tidepool-pocket.local/update`
+(or `tidepool-wall`, `tidepool-toolbox`), sign in as `admin` with your OTA
+password, and upload `.pio/build/<env>/firmware.bin`.
 
-`http://<hostname>.local/` shows the build date, IP and uptime.
+The screen shows progress, and a failed update leaves the old build running.
+The browser page sends its password over plain HTTP, so use it only on your
+own network. PlatformIO's push uses a challenge, so its password isn't sent in
+the clear.
 
-While an update is arriving, the screen shows its progress: a ring on round
-screens, a bar on the others. The device then restarts into the new build. If
-the update fails, the screen shows why and the device keeps running its old
-build. Each image goes into the spare app slot, so the old build isn't
-overwritten until the new one has fully arrived and checked out.
+## How it fits together
 
-A few things to know:
-- The browser page sends its password over plain HTTP, so only use it on your
-  own network. PlatformIO's push uses a challenge, so its password isn't sent
-  in the clear.
-- OTA can't change the flash layout. The Tab5 build now uses the 16 MB layout,
-  so if your Tab5 has the older rock pool build on it, flash it over USB once
-  more.
-- If `.local` names don't resolve (some Android phones and Windows PCs), use
-  the IP address from the serial log or your router instead.
+| Path | What's there |
+|---|---|
+| `server/` | Fleet server (Python), Radicale, Docker Compose, systemd unit, tests |
+| `docs/protocol.md` | The Bluetooth and HTTP protocol: AES-256-GCM envelope, snapshot JSON, chunking |
+| `docs/test-vector.json` | A known envelope used to check the firmware and the server agree |
+| `src/common/` | Fleet link (BLE, Wi-Fi fallback, decryption), themes, fonts, widgets, Settings, OTA |
+| `src/pocket/` | StopWatch app and the seven aquariums |
+| `src/wall/` | Tab5 app |
+| `src/toolbox/` | Cardputer app |
+| `src/rockpool/` | The tide pool scene, shared by all three |
+| `tools/mkfont.py` | Regenerates the smooth fonts (`src/common/fonts/`) |
+
+**Snapshot security:**
+- A display only accepts a snapshot that decrypts with its key.
+- Each snapshot must be newer than the last one it accepted.
+- It must also be less than 30 minutes old by the display's clock.
+
+So someone nearby can't feed it a fake glucose reading or replay an old one.
+
+**This is a convenience display, not a medical device.** Keep using your CGM
+app's own alarms.
 
 ## Build notes
 
 - This uses [pioarduino](https://github.com/pioarduino/platform-espressif32)
-  55.03.39 (Arduino core 3.3.9) because it supports the ESP32-P4 in the Tab5.
-  M5GFX and M5Unified are pinned to 0.3.0, and ArduinoJson to 7.4.2.
-- The StopWatch builds use a generic ESP32-S3 board set up for its 16 MB flash
-  and 8 MB octal PSRAM.
-- The Tab5 build uses pioarduino's `m5stack-tab5-p4` board, which is for P4
-  chips older than revision 3.0. If your Tab5 reports chip revision v3.x at
-  boot, change `board` to `esp32-p4_r3`.
-- If an upload won't start, put the device in download mode and retry:
-  - **Tab5:** hold reset for about 2 s.
-  - **Cardputer:** hold `G0` while plugging in.
-  - **StopWatch:** see M5Stack's StopWatch docs.
+  55.03.39 (Arduino core 3.3.9), M5GFX and M5Unified 0.3.0, and ArduinoJson
+  7.4.2.
+- On the Tab5, Wi-Fi and Bluetooth both go through its ESP32-C6 co-processor.
+- The `tab5` env uses the `m5stack-tab5-p4` board, which is for ESP32-P4 chips
+  before revision 3.0. If yours reports v3.x at boot, switch to `esp32-p4_r3`.
+- The Cardputer has no PSRAM, so it accepts snapshots up to 8 KB. Typical
+  snapshots are 2–4 KB.
+- Fonts: Outfit, SIL Open Font License 1.1 (`tools/fonts/Outfit-OFL.txt`).

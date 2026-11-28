@@ -1,5 +1,6 @@
 #include "bowls.h"
-#include "gfx.h"
+#include "../common/gfx.h"
+#include "../rockpool/rockpool.h"
 
 namespace bowls {
 
@@ -13,7 +14,7 @@ static inline float frand(float a, float b) { return a + (b - a) * (float)(esp_r
 static inline float X(float v) { return v * K; }
 
 const char* name(int i) {
-  static const char* names[COUNT] = {"Goldfish bowl", "Reef", "Jellyfish", "Deep sea", "Koi pond", "Betta"};
+  static const char* names[COUNT] = {"Goldfish bowl", "Reef", "Jellyfish", "Deep sea", "Koi pond", "Betta", "Tide pool"};
   return names[(i % COUNT + COUNT) % COUNT];
 }
 int current() { return cur; }
@@ -80,19 +81,19 @@ static void fishDraw(const Fish& f, bool stripes) {
   auto px = [&](float lx) { return X(f.x + f.d * lx); };
   auto py = [&](float ly) { return X(f.y + ly); };
   uint16_t c1 = col(f.c1);
-  canvas.fillTriangle(px(-s * 0.8f), py(0), px(-s * 1.3f), py(-s * 0.5f + wag * s * 0.3f), px(-s * 1.3f), py(s * 0.5f + wag * s * 0.3f), c1);
-  canvas.fillEllipse(px(0), py(0), X(s), X(s * 0.55f), c1);
+  smoothTriangle(px(-s * 0.8f), py(0), px(-s * 1.3f), py(-s * 0.5f + wag * s * 0.3f), px(-s * 1.3f), py(s * 0.5f + wag * s * 0.3f), c1);
+  smoothEllipse(px(0), py(0), X(s), X(s * 0.55f), c1);
   if (f.hasC2) {
     uint16_t c2 = col(f.c2);
     if (stripes) {
-      canvas.fillEllipse(px(-s * 0.45f), py(0), X(s * 0.14f), X(s * 0.5f), c2);
-      canvas.fillEllipse(px(s * 0.15f), py(0), X(s * 0.14f), X(s * 0.5f), c2);
+      smoothEllipse(px(-s * 0.45f), py(0), X(s * 0.14f), X(s * 0.5f), c2);
+      smoothEllipse(px(s * 0.15f), py(0), X(s * 0.14f), X(s * 0.5f), c2);
     } else {
-      canvas.fillEllipse(px(s * 0.15f), py(0), X(s * 0.18f), X(s * 0.5f), c2);
+      smoothEllipse(px(s * 0.15f), py(0), X(s * 0.18f), X(s * 0.5f), c2);
     }
   }
-  canvas.fillCircle(px(s * 0.6f), py(-s * 0.12f), X(s * 0.12f), col({255, 255, 255}));
-  canvas.fillCircle(px(s * 0.64f), py(-s * 0.12f), X(s * 0.06f), col(hex(0x0b1a22)));
+  smoothCircle(px(s * 0.6f), py(-s * 0.12f), X(s * 0.12f), col({255, 255, 255}));
+  smoothCircle(px(s * 0.64f), py(-s * 0.12f), X(s * 0.06f), col(hex(0x0b1a22)));
 }
 
 static void weeds(int n, float base, float hue, float lum, float w) {
@@ -108,7 +109,7 @@ static void bubbles(RGB c) {
     Bub& o = bub[i];
     o.y -= o.s * st;
     if (o.y < -6) { o.y = T + 6; o.x = frand(50, 190); }
-    canvas.drawCircle(X(o.x), X(o.y), X(o.r), cc);
+    smoothArc(X(o.x), X(o.y), X(o.r), 0, 360, max(1.2f, X(0.5f)), cc);
   }
 }
 
@@ -127,7 +128,7 @@ static void drawFood(bool floating) {
     }
     p.age += (int)(st + 0.5f);
     if (p.age > 900) p.live = false;
-    canvas.fillCircle(X(p.x), X(p.y), X(1.6f), c);
+    smoothCircle(X(p.x), X(p.y), X(1.6f), c);
   }
 }
 
@@ -148,7 +149,7 @@ static void fillPoly(const Pt* p, int n, uint16_t c) {
   for (int i = 0; i < n; ++i) {
     const Pt& a = p[i];
     const Pt& b = p[(i + 1) % n];
-    canvas.fillTriangle(cx, cy, a.x, a.y, b.x, b.y, c);
+    smoothTriangle(cx, cy, a.x, a.y, b.x, b.y, c);
   }
 }
 
@@ -208,10 +209,14 @@ void select(int i) {
       ++nFish;
       mkBub(5);
       break;
+    case 6:
+      rockpool::begin();
+      break;
   }
 }
 
 void feed(float x, float y) {
+  if (cur == 6) { rockpool::feed(x); return; }
   float dx = x / K, dy = y / K;
   bool koiPond = cur == 4;
   for (int n = 0; n < 3; ++n)
@@ -228,15 +233,16 @@ void feed(float x, float y) {
 void tick(float dt) {
   st = clampf(dt * 60, 0, 4);
   t += st;
+  if (cur == 6) rockpool::step(dt);
 }
 
 // ---------------------------------------------------------- drawing ----
 
 static void drawGold() {
   bgG(0xCFEFFF, 0x2F8FD0);
-  canvas.fillEllipse(X(C), X(T + 12), X(135), X(38), col(hex(0xA3845F)));
+  smoothEllipse(X(C), X(T + 12), X(135), X(38), col(hex(0xA3845F)));
   static const uint32_t stones[4] = {0xE8574C, 0xF2B35C, 0x5DD3C0, 0xF4F0E6};
-  for (int i = 0; i < 16; ++i) canvas.fillCircle(X(30 + i * 12), X(T - 8 + sinf(i * 3) * 4), X(3), col(hex(stones[i % 4])));
+  for (int i = 0; i < 16; ++i) smoothCircle(X(30 + i * 12), X(T - 8 + sinf(i * 3) * 4), X(3), col(hex(stones[i % 4])));
   weeds(3, T - 8, 125, 35, 4);
   drawFood(false);
   for (int i = 0; i < nFish; ++i) { swim(fish[i], 60, 180); fishDraw(fish[i], false); }
@@ -245,7 +251,7 @@ static void drawGold() {
 
 static void drawReef() {
   bgG(0x1287C4, 0x031E33);
-  canvas.fillEllipse(X(C), X(T + 30), X(150), X(60), col(hex(0x2D3F4A)));
+  smoothEllipse(X(C), X(T + 30), X(150), X(60), col(hex(0x2D3F4A)));
   static const float cx[3] = {60, 120, 180};
   static const uint32_t cc[3] = {0xFF5E8A, 0xFF9A3C, 0xB06BFF};
   static const float off[4] = {-18, -6, 8, 20};
@@ -290,7 +296,7 @@ static void drawJelly() {
       float alpha = 0.9f - 0.75f * q;
       int rx = (int)X(r * q), ry = (int)X(r * 0.75f * q);
       if (rx < 1) break;
-      canvas.fillEllipseArc(X(j.x), X(j.y), 0, rx, 0, ry, 180, 360, col(mix(bg, j.c, alpha)));
+      smoothEllipse(X(j.x), X(j.y), rx, ry, col(mix(bg, j.c, alpha)), X(j.y));
     }
   }
 }
@@ -313,17 +319,17 @@ static void drawDeep() {
   for (int k = 10; k >= 1; --k) {                     // lure glow
     float q = k / 10.0f, alpha = q < 0.25f ? lerpf(0.9f, 0.35f, q / 0.25f) : lerpf(0.35f, 0, (q - 0.25f) / 0.75f);
     RGB gc = q < 0.25f ? RGB{180, 255, 240} : RGB{120, 230, 210};
-    canvas.fillCircle(px(lx), py(ly), X(s * 1.6f * q), col(mix(bg, gc, alpha)));
+    smoothCircle(px(lx), py(ly), X(s * 1.6f * q), col(mix(bg, gc, alpha)));
   }
   strokeQuad(px(s * 0.3f), py(-s * 0.5f), px(s * 0.2f), py(-s * 1.3f), px(lx), py(ly), max(1.0f, X(1.5f)), col(hex(0x8FBFB8)));
   float wag = sinf(t * 0.2f) * 0.5f;
   uint16_t body = col(a.c1);
-  canvas.fillTriangle(px(-s * 0.9f), py(0), px(-s * 1.4f), py(-s * 0.5f + wag * s * 0.3f), px(-s * 1.4f), py(s * 0.5f + wag * s * 0.3f), body);
-  canvas.fillEllipse(px(0), py(0), X(s), X(s * 0.7f), body);
+  smoothTriangle(px(-s * 0.9f), py(0), px(-s * 1.4f), py(-s * 0.5f + wag * s * 0.3f), px(-s * 1.4f), py(s * 0.5f + wag * s * 0.3f), body);
+  smoothEllipse(px(0), py(0), X(s), X(s * 0.7f), body);
   uint16_t tooth = col(hex(0xE8F7F5));
   for (int k = 0; k < 4; ++k)
-    canvas.fillTriangle(px(s * 0.35f + k * s * 0.16f), py(s * 0.15f), px(s * 0.42f + k * s * 0.16f), py(s * 0.5f), px(s * 0.49f + k * s * 0.16f), py(s * 0.15f), tooth);
-  canvas.fillCircle(px(s * 0.45f), py(-s * 0.3f), X(s * 0.1f), col(hex(0xB8FFF0)));
+    smoothTriangle(px(s * 0.35f + k * s * 0.16f), py(s * 0.15f), px(s * 0.42f + k * s * 0.16f), py(s * 0.5f), px(s * 0.49f + k * s * 0.16f), py(s * 0.15f), tooth);
+  smoothCircle(px(s * 0.45f), py(-s * 0.3f), X(s * 0.1f), col(hex(0xB8FFF0)));
 }
 
 static void drawKoi() {
@@ -336,9 +342,13 @@ static void drawKoi() {
   }
   static const float pads[3][3] = {{48, 52, 20}, {190, 70, 16}, {70, 190, 18}};
   for (int i = 0; i < 3; ++i) {
-    float a0 = (0.6f + i) * 57.2958f, a1 = (0.6f + i + 5.6f) * 57.2958f;
-    canvas.fillArc(X(pads[i][0]), X(pads[i][1]), 0, X(pads[i][2]), a0, a1, col(hex(i ? 0x3DAA4D : 0x2F9144)));
-    if (i == 1) canvas.fillCircle(X(pads[i][0] + 6), X(pads[i][1] - 6), X(4), col(hex(0xFFB6D1)));
+    // Lily pad: a disc with a wedge-shaped notch cut back to the water color.
+    float px = X(pads[i][0]), py = X(pads[i][1]), pr = X(pads[i][2]);
+    smoothCircle(px, py, pr, col(hex(i ? 0x3DAA4D : 0x2F9144)));
+    float a0 = 0.6f + i - 0.35f, a1 = 0.6f + i + 0.35f;
+    uint16_t water = col(bgAt(0x3E8A5B, 0x153D2A, pads[i][1]));
+    smoothTriangle(px, py, px + cosf(a0) * pr * 1.2f, py + sinf(a0) * pr * 1.2f, px + cosf(a1) * pr * 1.2f, py + sinf(a1) * pr * 1.2f, water);
+    if (i == 1) smoothCircle(X(pads[i][0] + 6), X(pads[i][1] - 6), X(4), col(hex(0xFFB6D1)));
   }
   drawFood(true);
   for (auto& k : koi) {
@@ -364,13 +374,13 @@ static void drawKoi() {
     auto wy = [&](float lx, float ly) { return X(k.y + lx * sa + ly * ca); };
     float wag = sinf(t * 0.2f + k.ph) * 3;
     uint16_t c0 = col(k.c0), c1 = col(k.c1);
-    canvas.fillTriangle(wx(-10, 0), wy(-10, 0), wx(-19, -5 + wag), wy(-19, -5 + wag), wx(-19, 5 + wag), wy(-19, 5 + wag), c0);
+    smoothTriangle(wx(-10, 0), wy(-10, 0), wx(-19, -5 + wag), wy(-19, -5 + wag), wx(-19, 5 + wag), wy(-19, 5 + wag), c0);
     fillRotEllipse(wx(0, 0), wy(0, 0), X(13), X(5.5f), k.a, c0);
     fillRotEllipse(wx(4, -1), wy(4, -1), X(4), X(3), k.a, c1, 12);
     fillRotEllipse(wx(-5, 1.5f), wy(-5, 1.5f), X(3.5f), X(2.5f), k.a, c1, 12);
     uint16_t eye = col(hex(0x111111));
-    canvas.fillCircle(wx(9, -2.2f), wy(9, -2.2f), max(1.0f, X(0.9f)), eye);
-    canvas.fillCircle(wx(9, 2.2f), wy(9, 2.2f), max(1.0f, X(0.9f)), eye);
+    smoothCircle(wx(9, -2.2f), wy(9, -2.2f), max(1.0f, X(0.9f)), eye);
+    smoothCircle(wx(9, 2.2f), wy(9, 2.2f), max(1.0f, X(0.9f)), eye);
   }
 }
 
@@ -407,8 +417,8 @@ static void drawBetta() {
     float hh = X(s * 0.5f) * sqrtf(1 - q * q);
     canvas.drawFastVLine(x, X(f.y) - hh, hh * 2 + 1, col(mix(hex(0xC0294F), hex(0x3A5BD9), (q + 1) / 2)));
   }
-  canvas.fillCircle(P(s * 0.62f, -s * 0.1f).x, P(s * 0.62f, -s * 0.1f).y, X(s * 0.1f), col({255, 255, 255}));
-  canvas.fillCircle(P(s * 0.66f, -s * 0.1f).x, P(s * 0.66f, -s * 0.1f).y, X(s * 0.05f), col(hex(0x0b1a22)));
+  smoothCircle(P(s * 0.62f, -s * 0.1f).x, P(s * 0.62f, -s * 0.1f).y, X(s * 0.1f), col({255, 255, 255}));
+  smoothCircle(P(s * 0.66f, -s * 0.1f).x, P(s * 0.66f, -s * 0.1f).y, X(s * 0.05f), col(hex(0x0b1a22)));
   bubbles(mix(bgAt(0x0E2140, 0x020814, 120), {220, 245, 255}, 0.6f));
 }
 
@@ -420,6 +430,7 @@ void draw() {
     case 3: drawDeep(); break;
     case 4: drawKoi(); break;
     case 5: drawBetta(); break;
+    case 6: rockpool::render(); break;
   }
 }
 

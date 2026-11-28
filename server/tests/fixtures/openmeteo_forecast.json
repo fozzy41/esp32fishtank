@@ -1,0 +1,15 @@
+{
+  "latitude": 40.71, "longitude": -74.0, "timezone": "America/New_York", "utc_offset_seconds": -18000,
+  "current_units": {"time": "unixtime", "temperature_2m": "°F"},
+  "current": {"time": 1764351000, "interval": 900, "temperature_2m": 63.6, "apparent_temperature": 61.7, "weather_code": 2},
+  "hourly": {
+    "time": [1764345600, 1764349200, 1764352800, 1764356400, 1764360000, 1764363600, 1764367200, 1764370800, 1764374400, 1764378000, 1764381600, 1764385200, 1764388800, 1764392400, 1764396000],
+    "precipitation_probability": [80, 30, 20, 25, 40, 55, 70, 60, 30, 10, 5, 5, 0, 90, 95]
+  },
+  "daily": {
+    "time": [1764306000, 1764392400],
+    "temperature_2m_max": [70.2, 58.1],
+    "temperature_2m_min": [50.6, 44.0],
+    "sunset": [1764369480, 1764455850]
+  }
+}

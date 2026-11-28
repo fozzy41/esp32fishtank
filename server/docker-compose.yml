@@ -1,0 +1,54 @@
+# Tidepool fleet: Radicale (calendar + reminders) and the fleet server.
+#
+#   cd server
+#   cp config.example.yaml config.yaml   # then edit it
+#   (create radicale/users, see README.md)
+#   docker compose up -d --build
+#
+# Radicale data lives in ./data/radicale, fleet state in ./data/fleet.
+
+services:
+  radicale:
+    image: tomsquest/docker-radicale:3.9.2.0
+    container_name: radicale
+    restart: unless-stopped
+    init: true
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, KILL]
+    # Published on every host address so phones on the LAN can reach it.
+    # Use "127.0.0.1:5232:5232" if you put a TLS reverse proxy in front.
+    ports:
+      - "5232:5232"
+    volumes:
+      - ./data/radicale:/data
+      - ./radicale:/config:ro        # radicale/config + radicale/users
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:5232"]
+      interval: 30s
+      retries: 3
+
+  fleet:
+    build: .
+    image: tidepool-fleet:local
+    container_name: tidepool-fleet
+    restart: unless-stopped
+    # Host networking: BLE goes through the host's bluetoothd over D-Bus, the
+    # displays find the server as lab.local via the host's mDNS, and port 8787
+    # is the host's port 8787. Radicale is then at http://127.0.0.1:5232/.
+    network_mode: host
+    depends_on:
+      - radicale
+    environment:
+      TZ: America/New_York          # only affects log timestamps
+      # Optional: keep secrets out of config.yaml (use env:NAME there).
+      # RADICALE_PASSWORD: change-me
+    volumes:
+      - ./config.yaml:/config/config.yaml:ro
+      - ./data/fleet:/data                       # fleet-state.json (FLEET_STATE_FILE in the image)
+      - /var/run/dbus:/var/run/dbus:ro           # BlueZ (bluetoothd) over the system bus
+      - /var/run/docker.sock:/var/run/docker.sock:ro   # lab: container up/down
+      # For lab.disk_mount, mount the disk you care about and point at it, e.g.
+      # - /mnt/storage:/host/storage:ro        then   disk_mount: /host/storage

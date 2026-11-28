@@ -1,5 +1,6 @@
 # Local settings and secrets: never commit these.
 config.yaml
+.env
 radicale/users
 data/
 fleet-state.json

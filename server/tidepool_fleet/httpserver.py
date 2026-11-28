@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from aiohttp import web
 
-from .firmware import firmware_dir, list_firmware
+from .firmware import build_dirs, firmware_dir, list_firmware, resolve_build_file
 
 if TYPE_CHECKING:
     from .app import FleetServer
@@ -136,8 +136,14 @@ async def firmware_list(request: web.Request) -> web.Response:
 
 
 async def firmware_file(request: web.Request) -> web.StreamResponse:
+    rel = request.match_info["path"]
+    if rel.startswith("builds/"):
+        built = resolve_build_file(rel[len("builds/"):], build_dirs())
+        if built is None:
+            raise web.HTTPNotFound()
+        return web.FileResponse(built, headers={"Content-Type": "application/octet-stream"})
     root = _fw_root(request.app[SERVER_KEY]).resolve()
-    path = (root / request.match_info["path"]).resolve()
+    path = (root / rel).resolve()
     try:
         path.relative_to(root)
     except ValueError:

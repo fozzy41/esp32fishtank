@@ -15,7 +15,15 @@ M5Stack display over **Bluetooth LE** (the server connects to the displays) and
 also serves it over **HTTP** on port 8787 as the Wi-Fi fallback. The wire format
 is in [../docs/protocol.md](../docs/protocol.md).
 
-There are two ways to run it. Pick one:
+**Quickest:** `sudo ./install.sh` does everything below on Debian, Ubuntu or
+Raspberry Pi OS: it installs Docker and BlueZ, asks a few questions, writes
+`config.yaml` and the displays' `src/secrets.h`, and starts it all. The rest of
+this page is the manual route and the reference.
+
+It also serves **firmware for the Tab5's USB flasher** (see
+[Firmware for the Tab5](#9-firmware-for-the-tab5-flasher)).
+
+There are two ways to run it by hand. Pick one:
 
 - **Docker route**: Docker Compose runs both Radicale and the fleet server. Easiest.
 - **systemd route**: the fleet server runs as a normal service in a Python
@@ -332,6 +340,30 @@ server checks that file every 2 seconds and pushes a new snapshot at once, with
 
 For the systemd route, run the command as the service user so it can write the
 state file: `sudo -u tidepool /opt/tidepool-fleet/venv/bin/fleet ota -c ...`.
+
+---
+
+## 9. Firmware for the Tab5 flasher
+
+The Tab5's **USB** page flashes boards plugged into its USB-A port, with
+firmware from this server. It lists your own builds first, newest first:
+
+- **Your projects.** Every PlatformIO project (`.pio/build/<env>/`) and ESP-IDF
+  project (`build/flasher_args.json`) under your projects folder. Build as
+  usual (`pio run -e m5stick-s3`, `idf.py build`); the new build is on the
+  Tab5's list straight away. The chip is read from the image, so a Stick only
+  gets offered builds that fit it. This repo's own builds are listed too, so
+  the Tab5 can flash Tidepool onto a Cardputer or StopWatch.
+  - Docker: `install.sh` asks for the folder and saves it as
+    `TIDEPOOL_PROJECTS` in `server/.env`; it's mounted read-only.
+  - systemd: add `FLEET_BUILD_DIRS=/home/you/projects` (colon-separated for
+    more) to `/etc/tidepool-fleet/env`.
+- **Downloaded firmware** in `server/firmware/`: esp-web-tools manifests or
+  merged `.bin` files (see [firmware/README.md](firmware/README.md)).
+
+`GET /api/firmware` shows what the Tab5 will see. Download links carry an
+opaque id, never your project paths, and only files that are part of a current
+build (or in `firmware/`) can be fetched.
 
 ---
 

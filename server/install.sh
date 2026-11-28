@@ -162,6 +162,21 @@ else
   ok "Kept config.yaml"
 fi
 sed -i "s|TZ: .*|TZ: $IANA          # only affects log timestamps|" docker-compose.yml
+
+# Where your own firmware projects live: their newest builds appear on the
+# Tab5's Flash list (read-only; nothing outside it is visible to the server).
+RUN_HOME=$(getent passwd "$RUN_USER" | cut -d: -f6)
+DEF_PROJ="$RUN_HOME/projects"
+[[ -d "$DEF_PROJ" ]] || DEF_PROJ="$RUN_HOME"
+CUR_PROJ=$(grep -s '^TIDEPOOL_PROJECTS=' .env | cut -d= -f2-)
+ask PROJ "Folder with your ESP projects (PlatformIO / ESP-IDF)" "${CUR_PROJ:-$DEF_PROJ}"
+if [[ -d "$PROJ" ]]; then
+  echo "TIDEPOOL_PROJECTS=$PROJ" > .env
+  ok "The Tab5 will list builds from $PROJ"
+else
+  warn "$PROJ doesn't exist; builds from this repo will still be listed"
+  : > .env
+fi
 mkdir -p data/radicale data/fleet
 
 # --------------------------------------------------------------- start ---

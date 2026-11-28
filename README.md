@@ -96,8 +96,11 @@ live, with ESP-IDF log colours.
   devices show up in the monitor too.
 - **Buttons:** baud rate (tap to cycle), **Reset** (pulses the board's reset
   line), **Clear** and **Pause**. Drag the terminal to scroll back.
-- **Flash...** lists the firmware in the fleet server's `server/firmware/`
-  folder (see [its README](server/firmware/README.md)). Tap one, confirm, and
+- **Flash...** lists your own builds first, newest first. The server watches
+  your projects folder for PlatformIO and ESP-IDF builds, so you build on the
+  lab, plug the Stick into the Tab5 and flash it. The list also includes
+  anything you put in `server/firmware/` (see
+  [server/README.md](server/README.md#9-firmware-for-the-tab5-flasher)). Tap one, confirm, and
   the Tab5 downloads it over Wi-Fi and writes it to the board, checking each
   part with MD5. It picks the build that matches the chip it finds, and uses
   Espressif's flashing stub for speed.
